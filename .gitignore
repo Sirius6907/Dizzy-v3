@@ -94,3 +94,6 @@ rust/dizzy_adblock/target/
 /.app-debug.apk
 /artifacts/
 .opencode-audit-brief.md
+
+# Stream verification harness output (posters, frames, reports)
+/tool/verify/out/

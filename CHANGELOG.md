@@ -26,6 +26,23 @@ All notable changes to PlayTorrio V3 will be documented in this file.
   live landing page and dropped its screenshots; the script makes that folder
   unreachable by accident.
 
+### A quiet period that cannot double-nudge
+- **`push-send` v13 remembers who it already told** — a successful update push
+  stamps `device_tokens.last_nudged_at`, and every later update campaign skips
+  tokens younger than seven days; `cooldown_skipped` reports how many phones
+  were left alone. A failed FCM delivery is never stamped, so a transient error
+  does not silence that phone for a week. `skip_cooldown: true` is the
+  deliberate override for a release that must reach everyone.
+- **The console can show adoption instead of guessing at it** —
+  `admin_update_adoption(p_target)` returns how many tokens are updated, still
+  below the target, or inside the quiet period, plus the reported-build
+  histogram and the last non-canary campaign; the update card renders it as an
+  Adoption panel. Versions compare numerically via `version_key()`, so 1.3.10
+  ranks above 1.3.7.
+- **`20261126_nudge_cooldown.sql` / `20261126_update_adoption.sql`** — the
+  nullable `last_nudged_at` column, `version_key()` and the read-only,
+  admin-gated adoption function. Applied to the linked project on 2026-11-26.
+
 ## [1.3.7+1039] - 2026-11-26 - "One Tap"
 
 ### Consent is one screen, one tap

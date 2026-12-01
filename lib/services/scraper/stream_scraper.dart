@@ -147,7 +147,10 @@ class ScraperManager {
     // P2P off → the promoted pair is the first-priority streaming source
     // for every title. They are moved to the head of the pool so their
     // answers reach the autoplay race before any other scraper.
-    if (!p2pAllowed) {
+    // Promoted pair leads the pool with P2P ON as well (this used to run only
+    // when P2P was off, so 13 scrapers plus torrent addons outran the two
+    // providers that actually answer). Their order is the priority order.
+    if (activeScrapers.isNotEmpty) {
       final promoted = <StreamScraper>[];
       final rest = <StreamScraper>[];
       for (final s in activeScrapers) {
@@ -156,6 +159,13 @@ class ScraperManager {
                 : rest)
             .add(s);
       }
+      // Strict priority order (RiveStream, then FlaxMovies) survives the
+      // release-recency sort above.
+      promoted.sort(
+        (a, b) => promotedScrapers
+            .indexOf(a.name.trim().toLowerCase())
+            .compareTo(promotedScrapers.indexOf(b.name.trim().toLowerCase())),
+      );
       activeScrapers = [...promoted, ...rest];
     }
 
@@ -272,7 +282,10 @@ class ScraperManager {
   /// (2026-11-16): RiveStream and FlaxMovies answer with playable HLS.
   /// When in-app P2P is OFF, they are the first-priority streaming sources
   /// for every title, so they must be scraped before the rest.
-  static const Set<String> promotedScrapers = {'rivestream', 'flaxmovies'};
+  /// Promoted providers in playback priority order: RiveStream first, then
+  /// FlaxMovies. These two are the ones verified end-to-end against the real
+  /// upstream; every other built-in scraper is queried after them.
+  static const List<String> promotedScrapers = ['rivestream', 'flaxmovies'];
 
   /// Runs ONE scraper's stream into [controller] with dedup + quarantine
   /// votes. Extracted verbatim from the old inline loop so bounded pooling

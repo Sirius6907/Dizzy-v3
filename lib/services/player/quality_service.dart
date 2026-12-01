@@ -127,16 +127,15 @@ class QualityService {
     return av1Fallback;
   }
 
-  /// True when [url] is an HLS master playlist (query/fragment ignored).
+  /// True when [url] is an HLS master playlist.
+  ///
+  /// The extension is matched anywhere, not just at the end of the path:
+  /// several providers wrap the playlist in a proxy
+  /// (`…/proxy?url=…%2Fmaster.m3u8`), and an adaptive source that skips this
+  /// check opens on its top variant with no measured cap.
   static bool isHlsUrl(String? url) {
     if (url == null || url.isEmpty) return false;
-    return url
-        .toLowerCase()
-        .split('?')
-        .first
-        .split('#')
-        .first
-        .endsWith('.m3u8');
+    return url.toLowerCase().contains('.m3u8');
   }
 
   /// HUD toast after applying. Auto gets the reassuring suffix.

@@ -101,14 +101,37 @@ class StreamService {
     'kisskh',
     'meowtv',
     'xpass',
+    // 2026-11-28 live probe: vadapav = NXDOMAIN (stremio.vadapav.mov),
+    // peestream = 12s timeout on site + providers.peestream.in. Both fully
+    // dead; they were still in the active whitelist and cost a 12s timeout
+    // on every scrape.
+    'vadapav',
+    'peestream',
   };
 
-  /// 2026-11-16 isolation: while the promoted pair is live, the app resolves
-  /// exclusively through it. Every other built-in scraper — plain HTTP,
-  /// embed and torrent — is held back at registration. Nothing is deleted:
-  /// the probe tool still iterates the full [builtInHttpScrapers] list, and
-  /// re-enabling a scraper is a one-line edit here.
-  static const Set<String> appActiveScrapers = {'rivestream', 'flaxmovies'};
+  /// Scrapers registered in the app. RiveStream and FlaxMovies lead (the two
+  /// verified end-to-end providers, in that order); the other nine are the
+  /// non-retired built-ins, kept because two providers alone returned nothing
+  /// for many titles. Dead ones still fall out via quarantine and remote kill.
+  ///
+  /// 2026-11-28 live probe: `vadapav` (NXDOMAIN on stremio.vadapav.mov) and
+  /// `peestream` (12s timeout on both the site and providers.peestream.in)
+  /// are fully dead. They stayed registered and burned a 12s timeout on every
+  /// scrape, so they are dropped here. The scraper implementations remain in
+  /// [builtInHttpScrapers] for re-testing; only registration is gated.
+  static const Set<String> appActiveScrapers = {
+    'rivestream',
+    'flaxmovies',
+    'a111477',
+    'hexa',
+    'lmscript',
+    'multiembed',
+    'vidapi',
+    'vidfast',
+    'vidlink',
+    'vidup',
+    'vidzee',
+  };
 
   static void _reg(StreamScraper scraper) {
     final name = scraper.name.toLowerCase();
@@ -125,6 +148,9 @@ class StreamService {
   /// uses the same list. A retired site therefore stays reachable for
   /// re-testing without being reinstated in the app by accident.
   static List<StreamScraper> builtInHttpScrapers() => [
+    // Priority order: the two verified providers answer first.
+    RiveStreamScraper(),
+    FlaxMoviesScraper(),
     A111477Scraper(),
     VadapavScraper(),
     HindMoviezScraper(),
@@ -139,11 +165,9 @@ class StreamService {
     DownloadEverythingScraper(),
     MovyScraper(),
     VuflixScraper(),
-    RiveStreamScraper(),
     CinejoyScraper(),
     DuloScraper(),
     VidUpScraper(),
-    FlaxMoviesScraper(),
     VidGodScraper(),
     VidFastScraper(),
     PeeStreamScraper(),
@@ -184,6 +208,19 @@ class StreamService {
     for (final scraper in builtInHttpScrapers()) {
       _reg(scraper);
     }
+  }
+
+  /// P2P off means P2P off, including for Stremio stream addons.
+  ///
+  /// Torrentio/TorrentsDB (shipped as default addons) answer only with swarm
+  /// sources, and those bypass the built-in scraper gate — so with P2P turned
+  /// off a torrent still won the race, started TorrServer and sat on
+  /// "Gathering metadata & peers…" while the HTTP scrapers were working.
+  /// Debrid links stream from a provider cache over HTTP, so they stay.
+  static bool _p2pSourceAllowed(StreamSource source) {
+    if (AddonManager.instance.isDizzyActive) return true;
+    final hash = source.infoHash;
+    return hash == null || hash.isEmpty || source.isDebrid;
   }
 
   /// Fetches streams from all active stream-capable addons for the given
@@ -283,7 +320,7 @@ class StreamService {
             episode: episode,
           );
           if (!disposed && !controller.isClosed) {
-            for (final source in sources) {
+            for (final source in sources.where(_p2pSourceAllowed)) {
               controller.add(source);
             }
           }
@@ -523,7 +560,7 @@ class StreamService {
           episode: episode,
         );
         if (!controller.isClosed) {
-          for (final source in sources) {
+          for (final source in sources.where(_p2pSourceAllowed)) {
             controller.add(source);
           }
           await controller.close();

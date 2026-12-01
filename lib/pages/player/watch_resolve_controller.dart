@@ -86,6 +86,16 @@ class WatchResolveController {
   static const embedRaceHeadStart = Duration(seconds: 3);
   final List<Timer> _embedRaceTimers = [];
   bool _hindiWon = false;
+
+  /// How long the first verified source waits for rivals before the same
+  /// ranker that orders failover decides what plays. Short enough that a
+  /// slow second provider cannot delay a good stream by much, long enough
+  /// for a fast one to beat a heavier file that verified first.
+  static const Duration _selectionWindow = Duration(milliseconds: 1200);
+
+  RankerContext get _rankerContext => RankerContext(
+    preferredLang: DubModeService.isHindi ? 'hindi' : null,
+  );
   bool _fallbackReleased = false;
 
   /// First exposure waits for this window so a fast HTTP source that lands a
@@ -111,17 +121,23 @@ class WatchResolveController {
     if (shouldAutoOpen()) {
       final race = StreamProbeRace(
         probeFn: probeFn ?? StreamHealthChecker.isAlive,
+        // Promoted providers are already the best tier: they win on arrival
+        // instead of sitting out the ranked window.
         isPromoted: SourceRanker.isPromoted,
-        // The promoted hold must never outlive the hindi-first deadline:
-        // a verified live source has to be able to WIN the race before the
-        // fallback releases English, otherwise hindi mode shows the fallback
-        // notice while a playable source sits verified but unresolved.
-        // Production default (4s window > 3s hold) is unchanged; short
-        // windows shrink the hold to match.
-        promotedWaitOverride:
-            hindiFirstWindow < StreamProbeRace.promotedWait
-            ? hindiFirstWindow
-            : StreamProbeRace.promotedWait,
+        // Ranked first play: arrival order no longer decides. Provider
+        // priority, container, codec, size and seeders pick the source — the
+        // same order failover will walk afterwards.
+        selectionWindow: _selectionWindow,
+        selectWinner: (verified) {
+          final picked = SourceRanker.pickFirst(verified, _rankerContext);
+          if (picked != null && verified.length > 1) {
+            AppLog.d(
+              '[Autoplay] ranked winner: ${picked.addonName} / ${picked.name} '
+              'from ${verified.length} verified',
+            );
+          }
+          return picked;
+        },
       );
       _race = race;
 
@@ -129,7 +145,13 @@ class WatchResolveController {
       // dub-mode gate) so Hindi mode only races hindi-tagged links.
 
       race.winner.then((src) {
-        if (!isMounted() || src == null) return;
+        if (!isMounted()) return;
+        if (src == null) {
+          // Nothing HTTP/embed answered at all - torrents are the only
+          // option left, and only the ones the probe did not kill.
+          _maybeAutoplayTorrent();
+          return;
+        }
         if (DubModeService.isHindi && !_fallbackReleased) _hindiWon = true;
         if (!shouldAutoOpen()) return;
         // F1: the gate takes the first valid source; later winners are
@@ -241,33 +263,39 @@ class WatchResolveController {
     }
 
     _fallbackTimer?.cancel();
-    _maybeAutoplayTorrent();
     _race?.closeDrain();
     if (isMounted()) onLoadingDone();
   }
 
-  /// Torrents cannot be HTTP-probed, so a torrent-only title used to stop at
-  /// the picker even with autoplay on. Once discovery is done and no HTTP
-  /// source opened, the best-seeded torrent goes straight to the player
-  /// (TorrServer pre-warms the first megabytes).
+  /// Torrent fallback for titles where NOTHING HTTP answered (the race
+  /// resolved to null). Never called while a stream is playing, so a torrent
+  /// can no longer pre-empt a working HTTP source.
   ///
-  /// Seeders are a hard gate now: a 0-seeder torrent can never start, so
-  /// autoplaying it just guarantees a spinner. Unknown-seeder entries are
-  /// tried only after every known-seeded one, and only as a last resort.
+  /// Seeders remain a hard gate — a 0-seeder torrent only guarantees a
+  /// spinner — and unknown counts come last. Inside each group the same
+  /// ranker as failover orders them, so a fast-start MP4 outranks a heavy
+  /// MKV/HEVC at equal swarm size.
   void _maybeAutoplayTorrent() {
-    if (!shouldAutoOpen() || _torrentCandidates.isEmpty) return;
-    final ranked = List<StreamSource>.of(_torrentCandidates);
-    final seeded = ranked.where((s) => (s.seeders ?? 0) > 0).toList()
-      ..sort((a, b) => (b.seeders ?? 0).compareTo(a.seeders ?? 0));
-    final unknown = ranked.where((s) => s.seeders == null).toList()
-      ..sort((a, b) => b.qualityRank.compareTo(a.qualityRank));
-    final candidates = <StreamSource>[...seeded, ...unknown];
-    if (candidates.isEmpty) {
-      AppLog.d('[Autoplay] no torrent candidate has a usable seed count');
+    if (!shouldAutoOpen() || _autoplayGate.hasPlayed) return;
+    final viable = _torrentCandidates.where((s) => !s.probeDead).toList();
+    if (viable.isEmpty) {
+      if (_torrentCandidates.isNotEmpty) {
+        AppLog.d('[Autoplay] every torrent probed dead - showing the picker');
+      }
       return;
     }
+    final seeded = viable.where((s) => (s.seeders ?? 0) > 0).toList();
+    final unknown = viable.where((s) => s.seeders == null).toList();
+    final candidates = <StreamSource>[
+      ...SourceRanker.order(seeded, _rankerContext),
+      ...SourceRanker.order(unknown, _rankerContext),
+    ];
     for (final torrent in candidates.take(3)) {
       if (_autoplayGate.offer(torrent) == InstantPlayDecision.playNow) {
+        AppLog.d(
+          '[Autoplay] torrent fallback: ${torrent.addonName} / '
+          '${torrent.name} (${torrent.seeders ?? "?"} seeders)',
+        );
         onInstantOpen(torrent);
         return;
       }

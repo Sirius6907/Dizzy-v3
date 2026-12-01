@@ -849,7 +849,19 @@ abstract final class PlayerSettings {
         'demuxer-lavf-analyzeduration',
         analyzeDuration,
       );
-      await platform.setProperty('demuxer-lavf-o', 'strict=experimental');
+      // HLS fragments are routinely mislabeled: `.jpg`/`.png` names over an
+      // MPEG-TS body (RiveStream's CDN does exactly this). ffmpeg 7.1+
+      // rejects such a playlist twice — the segment-extension whitelist and
+      // `extension_picky`'s content-vs-extension check — so the stream opens
+      // and then dies on its first fragment. Both relaxations plus the older
+      // option name are supplied; a build that does not know a key ignores
+      // it. Verified against ffmpeg 8.1: with these flags the same playlist
+      // probes as 852x480 h264/aac, without them it fails with "Invalid data".
+      await platform.setProperty(
+        'demuxer-lavf-o',
+        'strict=experimental,allowed_extensions=ALL,'
+            'allowed_segment_extensions=ALL,extension_picky=0',
+      );
     } catch (e) {
       AppLog.d('[PlayerSettings] applyPreOpenProperties warning: $e');
     }

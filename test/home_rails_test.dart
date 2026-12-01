@@ -132,6 +132,62 @@ void main() {
     });
   });
 
+  group('hero rotation', () {
+    test('seed is stable within a day and changes the next day', () {
+      final morning = DateTime.utc(2026, 11, 28, 6);
+      final night = DateTime.utc(2026, 11, 28, 22);
+      final tomorrow = DateTime.utc(2026, 11, 29, 6);
+      expect(heroRotationSeed(morning, 'alice'), heroRotationSeed(night, 'alice'));
+      expect(
+        heroRotationSeed(morning, 'alice'),
+        isNot(heroRotationSeed(tomorrow, 'alice')),
+      );
+    });
+
+    test('seed differs per user on the same day', () {
+      final day = DateTime.utc(2026, 11, 28);
+      expect(
+        heroRotationSeed(day, 'alice'),
+        isNot(heroRotationSeed(day, 'bob')),
+      );
+    });
+
+    test('picks one movie per rail, deduped, up to six', () {
+      final sections = [
+        for (var r = 0; r < 8; r++)
+          _section('Rail $r', [for (var i = 0; i < 5; i++) 'r$r-m$i']),
+      ];
+      final picked = pickFeaturedMovies(sections, seed: 12345);
+      expect(picked.length, 6);
+      final ids = picked.map((m) => '${m.type}:${m.id}').toList();
+      expect(ids.toSet().length, ids.length);
+      // One card from each of the first six rails in the daily order.
+      final rails = picked.map((m) => m.name.split('-').first).toSet();
+      expect(rails.length, 6);
+    });
+
+    test('same seed + sections is stable, different seed rotates', () {
+      final sections = [
+        for (var r = 0; r < 6; r++)
+          _section('Rail $r', [for (var i = 0; i < 6; i++) 'r$r-m$i']),
+      ];
+      final a = pickFeaturedMovies(sections, seed: 111);
+      final b = pickFeaturedMovies(sections, seed: 111);
+      final c = pickFeaturedMovies(sections, seed: 222);
+      expect(a.map((m) => m.id).toList(), b.map((m) => m.id).toList());
+      expect(a.map((m) => m.id).toList(), isNot(c.map((m) => m.id).toList()));
+    });
+
+    test('hidden hero titles are skipped and sparse input is safe', () {
+      final sections = [
+        _section('Rail', ['A Story of Derry', 'Kalki']),
+      ];
+      final picked = pickFeaturedMovies(sections, seed: 7);
+      expect(picked.map((m) => m.name), ['Kalki']);
+      expect(pickFeaturedMovies(const [], seed: 7), isEmpty);
+    });
+  });
+
   group('home decluttering', () {
     test('last-videos and calendar-videos sections are hidden', () {
       final last = _section('Last videos', ['a']);

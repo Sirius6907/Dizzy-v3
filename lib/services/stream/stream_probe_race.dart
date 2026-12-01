@@ -34,6 +34,13 @@ class StreamProbeRace {
   /// verifies, the first non-promoted winner still wins.
   final bool Function(StreamSource source)? isPromoted;
 
+  /// Opt-in ranked selection. When set, the first verified source no longer
+  /// wins by arrival order: the race waits [selectionWindow] for rivals, then
+  /// asks [selectWinner] which one should play. Zero/null keeps the legacy
+  /// first-verified-wins behavior for every other caller.
+  final StreamSource? Function(List<StreamSource> verified)? selectWinner;
+  final Duration selectionWindow;
+
   /// How long a non-promoted winner waits for a promoted source to verify.
   static const Duration promotedWait = Duration(seconds: 3);
 
@@ -89,6 +96,8 @@ class StreamProbeRace {
   StreamProbeRace({
     this.probeFn = StreamHealthChecker.isAlive,
     this.isPromoted,
+    this.selectWinner,
+    this.selectionWindow = Duration.zero,
     this.onVerifiedBatch,
     this.batchDelay = const Duration(milliseconds: 80),
     Duration? promotedWaitOverride,
@@ -180,27 +189,27 @@ class StreamProbeRace {
       }
       verifiedSources.add(source);
       if (!_winnerCompleter.isCompleted) {
-        final promoted =
-            winOnVerify || (isPromoted?.call(source) ?? false);
-        if (promoted) {
-          // A promoted source wins outright, even over an earlier
-          // non-promoted one that was already alive.
-          _cancelPromotedWait();
-          _winnerCompleter.complete(source);
-          _onWinnerReported();
-        } else if (_promotedWaitTimer == null) {
-          // Hold the non-promoted winner briefly: a promoted source may
-          // still verify within the window.
-          _promotedWinner = source;
-          _promotedWaitTimer = Timer(promotedWaitOverride, () {
-            _promotedWaitTimer = null;
-            final pending = _promotedWinner;
-            _promotedWinner = null;
-            if (pending != null && !_winnerCompleter.isCompleted) {
-              _winnerCompleter.complete(pending);
-              _onWinnerReported();
-            }
-          });
+        final best = winOnVerify || (isPromoted?.call(source) ?? false);
+        if (selectWinner == null) {
+          // Legacy: promoted wins outright, everyone else waits out the hold.
+          if (best) {
+            _cancelPromotedWait();
+            _completeWinner(source);
+          } else if (_promotedWaitTimer == null) {
+            _promotedWinner = source;
+            _promotedWaitTimer = Timer(promotedWaitOverride, () {
+              _promotedWaitTimer = null;
+              final pending = _promotedWinner;
+              _promotedWinner = null;
+              if (pending != null) _completeWinner(pending);
+            });
+          }
+        } else if (best) {
+          // Already the best tier (promoted / verified Hindi): no reason to
+          // make playback wait for the ranked window.
+          _completeWinner(source);
+        } else {
+          _selectionTimer ??= Timer(selectionWindow, _finishSelection);
         }
       }
       // Batch UI updates so rapid-fire verified sources don't spam setState.
@@ -217,6 +226,28 @@ class StreamProbeRace {
 
   StreamSource? _promotedWinner;
   Timer? _promotedWaitTimer;
+  Timer? _selectionTimer;
+
+  void _completeWinner(StreamSource? source) {
+    if (_winnerCompleter.isCompleted) return;
+    _selectionTimer?.cancel();
+    _selectionTimer = null;
+    _winnerCompleter.complete(source);
+    _onWinnerReported();
+  }
+
+  /// Ranked mode: hand every verified source to the ranker and play its pick.
+  void _finishSelection() {
+    _selectionTimer?.cancel();
+    _selectionTimer = null;
+    if (_winnerCompleter.isCompleted) return;
+    if (verifiedSources.isEmpty) {
+      _completeWinner(null);
+      return;
+    }
+    final picked = selectWinner?.call(List.unmodifiable(verifiedSources));
+    _completeWinner(picked ?? verifiedSources.first);
+  }
 
   void _cancelPromotedWait() {
     _promotedWaitTimer?.cancel();
@@ -236,7 +267,7 @@ class StreamProbeRace {
   /// Winner is live: throttle everything still queued to concurrency 1 and
   /// arm the hard stop so the probe tail can't starve the actual playback.
   void _onWinnerReported() {
-    if (_winnerFound) return;
+    if (_winnerFound || _closed) return;
     _winnerFound = true;
     _postWinnerTimer?.cancel();
     _postWinnerTimer = Timer(_postWinnerProbeWindow, () {
@@ -259,11 +290,17 @@ class StreamProbeRace {
     _probeQueue.clear();
     _flushUiBatch();
     if (!_winnerCompleter.isCompleted) {
-      // A verified non-promoted source must not be lost when the scrape
-      // ends before the promoted wait expires.
-      final pending = _promotedWinner;
-      _promotedWinner = null;
-      _winnerCompleter.complete(pending);
+      if (selectWinner != null) {
+        // Rank what verified before discovery ended instead of picking the
+        // earliest arrival.
+        _finishSelection();
+      } else {
+        // A verified non-promoted source must not be lost when the scrape
+        // ends before the promoted wait expires.
+        final pending = _promotedWinner;
+        _promotedWinner = null;
+        _winnerCompleter.complete(pending);
+      }
     }
   }
 

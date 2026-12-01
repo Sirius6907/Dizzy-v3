@@ -115,6 +115,10 @@ class StreamHealthChecker {
     return cookieMap.entries.map((e) => '${e.key}=${e.value}').join('; ');
   }
 
+  /// True when [url] names an HLS playlist (also when it is proxy-wrapped,
+  /// e.g. `…/proxy?url=…%2Fmaster.m3u8`).
+  static bool _isHlsUrl(String url) => url.toLowerCase().contains('.m3u8');
+
   static bool _isKnownMediaUrl(String url) {
     final lower = url.toLowerCase();
     return lower.contains('.m3u8') ||
@@ -189,7 +193,14 @@ class StreamHealthChecker {
 
       if (code == 200 || code == 206) {
         final ct = (resp.headers['content-type'] ?? '').toLowerCase();
-        if (!_contentTypeLooksLikeErrorPage(ct)) return true;
+        // HLS is never trusted on HEAD alone: several CDNs/proxies answer
+        // HEAD with a valid playlist content-type and then serve an HTML
+        // challenge to the GET, so the player opened a "working" source and
+        // sat on a spinner until the start watchdog fired. A playlist is a
+        // few KB — the ranged GET below proves it starts with #EXTM3U.
+        if (!_contentTypeLooksLikeErrorPage(ct) && !_isHlsUrl(url)) {
+          return true;
+        }
         // A HEAD that answers with an error page is only a suspicion —
         // confirm with a ranged GET before dropping the source.
       } else if (code != 405 && code != 501) {
@@ -229,6 +240,20 @@ class StreamHealthChecker {
             .trimLeft()
             .toLowerCase();
         final body = utf8.decode(bytes, allowMalformed: true);
+        // An HLS source is exactly "a body that starts with #EXTM3U". The
+        // bytes are already in hand, so this is free — and a challenge page
+        // or an error payload can no longer masquerade as a video.
+        if (_isHlsUrl(url)) {
+          if (body.trimLeft().startsWith('#EXTM3U')) return true;
+          // Not a playlist: an HTML page may still carry the real stream,
+          // and the extractor below is the normal recovery for that.
+          final media = HtmlStreamResolver.extractMediaUrl(body, pageUrl: url);
+          if (media != null) {
+            source?.resolvedMediaUrl = media.url;
+            return true;
+          }
+          return false;
+        }
         if (sniff.startsWith('<!doctype html') || sniff.startsWith('<html')) {
           final media = HtmlStreamResolver.extractMediaUrl(body, pageUrl: url);
           if (media != null) {

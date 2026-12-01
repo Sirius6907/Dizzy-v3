@@ -35,6 +35,16 @@ class SourceRanker {
   /// playable HLS. They lead every list and every failover chain.
   static const Set<String> promotedProviders = {'rivestream', 'flaxmovies'};
 
+  /// Same pair, in playback priority: RiveStream is primary, FlaxMovies
+  /// secondary. Every list and failover chain keeps this order.
+  static const List<String> promotedProviderOrder = ['rivestream', 'flaxmovies'];
+
+  /// 0 for RiveStream, 1 for FlaxMovies, 99 for everything else.
+  static int providerRank(StreamSource s) {
+    final i = promotedProviderOrder.indexOf(s.addonName.trim().toLowerCase());
+    return i < 0 ? 99 : i;
+  }
+
   /// True when this source comes from a promoted provider.
   static bool isPromoted(StreamSource s) =>
       promotedProviders.contains(s.addonName.trim().toLowerCase());
@@ -98,13 +108,17 @@ class SourceRanker {
 
   /// Precompiled once — [score] runs per source per scrape, and the app
   /// re-scores on every failover step.
+  /// Measured on the real network (2026-11-27 probe, TorrServer, 2 MB range
+  /// reads): MP4 with a front-loaded moov index delivered 116–885 KB/s and
+  /// started in 0.2–2 s, while MKV/HEVC files delivered 52–151 KB/s and took
+  /// up to 13 s to first byte. Container therefore outranks resolution and
+  /// seeders for first-play pick, not just codec.
+  static const int _wFastStartContainer = 6;
+  static const int _penaltySlowContainer = 8;
+
   static final RegExp _reHeavyCodec = RegExp(r'\b(hevc|h\.?265|x265)\b');
   static final RegExp _reAv1 = RegExp(r'\bav1\b');
   static final RegExp _reAdaptiveLabel = RegExp(r'\b(hls|dash)\b');
-  static final RegExp _reSeeders = RegExp(
-    r'(\d[\d,]*)\s*seeders?',
-    caseSensitive: false,
-  );
 
   /// Stable identity for a source across retries/scrapes.
   /// addon + url/infoHash is enough to recognize "the same stream" — plus the
@@ -183,6 +197,10 @@ class SourceRanker {
     //    file that starts minutes later — or never.
     breakdown['instantPlay'] = _instantPlayScore(s);
 
+    // 10. Container fast-start: MP4 over MKV/HEVC measured 2–17x faster to
+    //     first byte. A source that cannot deliver realtime is not "best".
+    breakdown['container'] = _containerScore(s);
+
     return breakdown;
   }
 
@@ -246,7 +264,7 @@ class SourceRanker {
     final promoted = alive.where(isPromoted).toList();
     final rest = alive.where((s) => !isPromoted(s)).toList();
     return [
-      ...order(promoted, ctx),
+      ..._orderPromoted(promoted, ctx),
       ...order(rest, ctx),
       ...order(embeds, ctx),
       ...order(torrents, ctx),
@@ -267,11 +285,23 @@ class SourceRanker {
     return math.log(x.toDouble()) / math.ln2;
   }
 
-  static int? _parseSeeders(StreamSource s) {
-    // Common patterns: " Tracker: 1,234 seeders", "S: 123"
-    final m = _reSeeders.firstMatch(_searchableText(s));
-    if (m == null) return null;
-    return int.tryParse(m.group(1)!.replaceAll(',', ''));
+  /// The model owns seeder extraction (name/title/description, comma
+  /// formats, "S: 12"); re-parsing here was a second implementation of the
+  /// same rule that silently never ran.
+  static int? _parseSeeders(StreamSource s) => s.seeders;
+
+  /// The ONE source that should start playback.
+  ///
+  /// It is the head of the same chain failover walks, so "what plays first"
+  /// and "what plays next" can never disagree: promoted tier, then HTTP, then
+  /// embed, then torrent, ranked by the full score inside each tier (container,
+  /// codec, size, seeders, history, language).
+  static StreamSource? pickFirst(
+    Iterable<StreamSource> sources,
+    RankerContext ctx,
+  ) {
+    final chain = buildFailoverChain(sources, ctx);
+    return chain.isEmpty ? null : chain.first;
   }
 
   static int _resolutionScore(StreamSource s) {
@@ -284,6 +314,33 @@ class SourceRanker {
 
   static bool _langMatches(StreamSource s, String lang) =>
       _searchableText(s).contains(lang.toLowerCase());
+
+  /// Promoted sources in fixed provider priority (RiveStream, then
+  /// FlaxMovies), scored inside each provider.
+  static List<StreamSource> _orderPromoted(
+    List<StreamSource> promoted,
+    RankerContext ctx,
+  ) {
+    final groups = <int, List<StreamSource>>{};
+    for (final s in promoted) {
+      groups.putIfAbsent(providerRank(s), () => []).add(s);
+    }
+    return [
+      for (final rank in groups.keys.toList()..sort())
+        ...order(groups[rank]!, ctx),
+    ];
+  }
+
+  /// Container preference from a real file extension in the URL or title.
+  /// HLS/DASH is an adaptive ladder, not one file, so it scores 0 either way.
+  static int _containerScore(StreamSource s) {
+    final text = '${(s.url ?? '').toLowerCase()} ${_searchableText(s)}';
+    if (text.contains('.mp4')) return _wFastStartContainer;
+    if (text.contains('.mkv') || text.contains('.avi')) {
+      return -_penaltySlowContainer;
+    }
+    return 0;
+  }
 
   static int _instantPlayScore(StreamSource s) {
     final text = _searchableText(s);

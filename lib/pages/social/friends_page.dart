@@ -181,18 +181,23 @@ class _FriendsPageState extends State<FriendsPage>
   void _chat(String uid, String name) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            DirectMessagePage(recipientUid: uid, recipientUsername: name),
+        builder: (_) => DirectMessagePage(
+          recipientUid: uid,
+          recipientUsername: name,
+          recipientAvatar: DizzySocialService.avatarFor(uid),
+        ),
       ),
     );
   }
 
   /// Username for a uid: current search results first, then the shared
-  /// resolver cache (`resolve_usernames` RPC), then a short readable id.
+  /// resolver cache (`resolve_usernames` RPC), then the human display name.
   String _labelFor(String uid) {
     for (final m in _results) {
-      if (m.userId == uid) return m.username;
+      if (m.userId == uid && m.username.isNotEmpty) return m.username;
     }
+    final handle = DizzySocialService.usernameFor(uid);
+    if (handle.isNotEmpty) return handle;
     return DizzySocialService.displayNameFor(uid);
   }
 
@@ -325,6 +330,7 @@ class _FriendsPageState extends State<FriendsPage>
                     final busy = _busyIds.contains(m.userId);
                     return _userRow(
                       name: m.username,
+                      uid: m.userId,
                       sub: m.displayName.isNotEmpty ? m.displayName : null,
                       trailing: busy
                           ? const SizedBox(
@@ -387,6 +393,7 @@ class _FriendsPageState extends State<FriendsPage>
             final busy = _busyIds.contains(f.requesterId);
             return _userRow(
               name: _labelFor(f.requesterId),
+              uid: f.requesterId,
               sub: 'wants to be your friend',
               trailing: busy
                   ? const SizedBox(
@@ -437,6 +444,7 @@ class _FriendsPageState extends State<FriendsPage>
             final uid = ids[i];
             return _userRow(
               name: _labelFor(uid),
+              uid: uid,
               sub: 'Online • Ready to sync',
               trailing: _miniBtn('Chat', () => _chat(uid, _labelFor(uid))),
             );
@@ -446,11 +454,17 @@ class _FriendsPageState extends State<FriendsPage>
     );
   }
 
-  Widget _userRow({required String name, String? sub, Widget? trailing}) {
+  Widget _userRow({
+    required String name,
+    String? uid,
+    String? sub,
+    Widget? trailing,
+  }) {
     final isLight = AppThemeService.currentPalette.value.isLight;
     final ink = isLight ? PrismLight.ink : Colors.white;
     final inkSoft = isLight ? PrismLight.inkSoft : Colors.white60;
     final panel = isLight ? PrismLight.raisedTop : PrismDark.raised;
+    final avatar = uid == null ? null : DizzySocialService.avatarFor(uid);
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: DizzySpace.md,
@@ -461,6 +475,9 @@ class _FriendsPageState extends State<FriendsPage>
           CircleAvatar(
             radius: 20,
             backgroundColor: panel,
+            foregroundImage: avatar == null ? null : NetworkImage(avatar),
+            // Keep the initial underneath the photo: while the image loads,
+            // or if the URL dies, the row still reads as a person.
             child: Text(
               name.isNotEmpty ? name[0].toUpperCase() : '?',
               style: TextStyle(color: ink, fontWeight: FontWeight.bold),

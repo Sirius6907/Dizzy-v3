@@ -59,6 +59,13 @@ class _DirectMessagePageState extends State<DirectMessagePage> {
         ? DizzySocialService.getThreadId(_myUid!, widget.recipientUid)
         : '';
     unawaited(_loadHistory());
+    // The peer's handle and picture live in the shared resolver cache; ask
+    // for this uid explicitly so opening a DM straight from a notification
+    // still fills in the real identity instead of "Dizzy member".
+    if (widget.recipientUid.isNotEmpty) {
+      unawaited(DizzySocialService.resolveUsernames([widget.recipientUid]));
+      DizzySocialService.resolvedNames.addListener(_onIdentityResolved);
+    }
     // Phase E2: admin feature flag — DMs paused → Easy English line.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -123,8 +130,36 @@ class _DirectMessagePageState extends State<DirectMessagePage> {
       (m.clientMsgId.isNotEmpty &&
           _knownIds.contains('cmid:${m.clientMsgId}'));
 
+  void _onIdentityResolved() {
+    if (mounted) setState(() {});
+  }
+
+  /// Human name for the app bar: resolved display name, then the handle the
+  /// caller passed in, then a neutral label.
+  String get _peerName {
+    final resolved = DizzySocialService.displayNameFor(widget.recipientUid);
+    if (resolved != 'Dizzy member' && resolved != 'You') return resolved;
+    return widget.recipientUsername.isNotEmpty
+        ? widget.recipientUsername
+        : resolved;
+  }
+
+  /// Peer avatar: whatever the caller passed, else the resolver cache.
+  String? get _peerAvatar {
+    final passed = widget.recipientAvatar?.trim() ?? '';
+    if (passed.isNotEmpty) return passed;
+    return DizzySocialService.avatarFor(widget.recipientUid);
+  }
+
+  /// Handle for the '@' line: resolved handle first, else the one passed in.
+  String get _peerHandle {
+    final resolved = DizzySocialService.usernameFor(widget.recipientUid);
+    return resolved.isNotEmpty ? resolved : widget.recipientUsername;
+  }
+
   @override
   void dispose() {
+    DizzySocialService.resolvedNames.removeListener(_onIdentityResolved);
     ActiveThread.leave(widget.recipientUid);
     final channel = _channel;
     _channel = null;
@@ -510,10 +545,11 @@ class _DirectMessagePageState extends State<DirectMessagePage> {
                 CircleAvatar(
                   radius: 18,
                   backgroundColor: panel,
+                  foregroundImage: _peerAvatar == null
+                      ? null
+                      : NetworkImage(_peerAvatar!),
                   child: Text(
-                    widget.recipientUsername.isNotEmpty
-                        ? widget.recipientUsername[0].toUpperCase()
-                        : '?',
+                    _peerName.isNotEmpty ? _peerName[0].toUpperCase() : '?',
                     style: TextStyle(color: ink, fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -538,7 +574,9 @@ class _DirectMessagePageState extends State<DirectMessagePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '@${widget.recipientUsername}',
+                    _peerHandle.isNotEmpty
+                        ? '@$_peerHandle'
+                        : _peerName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

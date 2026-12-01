@@ -1,0 +1,36 @@
+[
+  {
+    "id": "dune-part-two",
+    "tmdbId": 693134,
+    "type": "movie",
+    "title": "Dune: Part Two",
+    "year": 2024,
+    "language": "en"
+  },
+  {
+    "id": "breaking-bad-s1e1",
+    "tmdbId": 1396,
+    "type": "series",
+    "title": "Breaking Bad",
+    "year": 2008,
+    "season": 1,
+    "episode": 1,
+    "language": "en"
+  },
+  {
+    "id": "three-idiots",
+    "tmdbId": 20453,
+    "type": "movie",
+    "title": "3 Idiots",
+    "year": 2009,
+    "language": "hi"
+  },
+  {
+    "id": "fight-club",
+    "tmdbId": 550,
+    "type": "movie",
+    "title": "Fight Club",
+    "year": 1999,
+    "language": "en"
+  }
+]

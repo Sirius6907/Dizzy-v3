@@ -44,6 +44,9 @@ abstract final class StartupBandwidthPolicy {
 
   /// Bitrate cap (bits/sec) for an HLS master on this link, or null when
   /// the link is unknown (leave mpv's own adaptation alone).
+  ///
+  /// Coarse fallback for a master whose `BANDWIDTH` values are missing;
+  /// [pickRendition] is exact and wins whenever the ladder is known.
   static int? hlsCapBps(double? mbps) {
     final rung = affordableFor(mbps);
     if (rung == null) return null;
@@ -51,6 +54,30 @@ abstract final class StartupBandwidthPolicy {
     if (bitrate == null) return null;
     return (bitrate * overhead).round();
   }
+
+  /// Highest rung of a real HLS ladder [mbps] can feed with headroom.
+  ///
+  /// When nothing fits, the *lowest* rung is returned so the first open is
+  /// still capped below a 4K variant the link cannot carry. Null when the
+  /// link or the ladder is unmeasured (never guess).
+  static Rendition? pickRendition(List<Rendition> ladder, double? mbps) {
+    if (mbps == null || mbps <= 0) return null;
+    final sustainable = mbps * 1000000 / overhead;
+    Rendition? best;
+    Rendition? lowest;
+    for (final r in ladder) {
+      if (r.bitrate <= 0) continue;
+      if (lowest == null || r.bitrate < lowest.bitrate) lowest = r;
+      if (r.bitrate > sustainable) continue;
+      if (best == null || r.bitrate > best.bitrate) best = r;
+    }
+    return best ?? lowest;
+  }
+
+  /// mpv `hls-bitrate-max` for the chosen rung (a hair of headroom so the
+  /// player is allowed to actually pick that variant).
+  static int renditionCapBps(Rendition rendition) =>
+      (rendition.bitrate * 1.1).round();
 
   /// The [StreamSource.quality] badge as a rung, or null when unknown.
   static QualityChoice? rungOf(StreamSource source) =>
@@ -100,7 +127,16 @@ abstract final class StartupBandwidthPolicy {
   }) {
     if (mbps == null || mbps <= 0) return current;
     if (!cannotSustain(source: current, mbps: mbps, runtime: runtime)) {
-      return current;
+      // Step UP: Auto means "the best this link can play", not "whatever
+      // came first". A higher rung from the SAME provider is the same
+      // reliable path, so take it when the measurement can feed it.
+      final up = _betterAffordable(
+        current: current,
+        candidates: candidates,
+        mbps: mbps,
+        runtime: runtime,
+      );
+      return up ?? current;
     }
     final affordable = affordableFor(mbps);
     if (affordable == null) return current;
@@ -138,6 +174,51 @@ abstract final class StartupBandwidthPolicy {
     }
     return smallest ?? current;
   }
+
+  /// Highest affordable rung above [current], or null when the current
+  /// source is already the best this link can feed.
+  ///
+  /// The same provider wins first: a higher rung there is the same reliable
+  /// path, only bigger. Only when that provider has nothing higher does the
+  /// search widen to other HTTP providers (a 480p RiveStream source must not
+  /// stay in front of an affordable 1080p elsewhere on a fast link). Torrents
+  /// never step up — they cost metadata and peer warm-up.
+  static StreamSource? _betterAffordable({
+    required StreamSource current,
+    required List<StreamSource> candidates,
+    required double mbps,
+    Duration? runtime,
+  }) {
+    final affordable = affordableFor(mbps);
+    final currentRung = rungOf(current);
+    if (affordable == null || currentRung == null) return null;
+    if (currentRung == QualityChoice.auto) return null;
+    if (currentRung.index >= affordable.index) return null;
+
+    StreamSource? fromProvider(Iterable<StreamSource> pool) {
+      StreamSource? best;
+      int bestIndex = currentRung.index;
+      for (final c in pool) {
+        if (identical(c, current)) continue;
+        final rung = rungOf(c);
+        if (rung == null || rung == QualityChoice.auto) continue;
+        if (rung.index <= bestIndex || rung.index > affordable.index) continue;
+        if (cannotSustain(source: c, mbps: mbps, runtime: runtime)) continue;
+        best = c;
+        bestIndex = rung.index;
+      }
+      return best;
+    }
+
+    final sameAddon = candidates.where((c) => c.addonName == current.addonName);
+    return fromProvider(sameAddon) ??
+        fromProvider(candidates.where(_isDirectHttp));
+  }
+
+  static bool _isDirectHttp(StreamSource s) =>
+      (s.infoHash ?? '').isEmpty &&
+      (s.url ?? '').startsWith('http') &&
+      !s.isEmbedSource;
 
   /// Caps an AUTO ladder target to what the live measurement sustains.
   ///

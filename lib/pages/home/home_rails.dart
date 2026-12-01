@@ -114,6 +114,72 @@ List<MovieSection> orderForFeatured(
   return [...rails, ...sections];
 }
 
+/// Deterministic hero seed: one value for the whole UTC day per user, a
+/// different value tomorrow and for every other user. FNV-1a over
+/// `yyyy-mm-dd:userId`, so it is stable across app restarts (the hero must
+/// not reshuffle mid-day) yet rotates daily. Pure; unit-tested.
+int heroRotationSeed(DateTime now, String userId) {
+  final d = now.toUtc();
+  final stamp =
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+  var hash = 0x811c9dc5;
+  for (final unit in '$stamp:$userId'.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0x7fffffff;
+  }
+  return hash;
+}
+
+/// Picks up to [count] hero movies, one per rail where possible, rotating
+/// both the starting card inside each rail and the rail order by [seed].
+///
+/// Before this, the hero always took `.take(3)` of the same stable section
+/// order and broke on the first match, so the same six posters showed for
+/// weeks. Same seed + same sections always yields the same list, which keeps
+/// the hero from jumping while the home stream is still filling in. Pure;
+/// unit-tested.
+List<Movie> pickFeaturedMovies(
+  List<MovieSection> sections, {
+  required int seed,
+  int count = 6,
+}) {
+  final pools = <List<Movie>>[];
+  for (final section in sections) {
+    final list = section.movies.where((m) => !isHiddenHeroMovie(m)).toList();
+    if (list.isNotEmpty) pools.add(list);
+  }
+  if (pools.isEmpty) return const [];
+
+  final railCount = pools.length;
+  final railShift = seed % railCount;
+  // Daily rail order: rotate which rails lead so the hero is not always the
+  // same first rows, even when the same rails are loaded.
+  final orderedRails = <int>[
+    for (var i = 0; i < railCount; i++) (i + railShift) % railCount,
+  ];
+
+  final featured = <Movie>[];
+  final seen = <String>{};
+  for (var round = 0; round < count && featured.length < count; round++) {
+    for (final rail in orderedRails) {
+      if (featured.length >= count) break;
+      final pool = pools[rail];
+      final start = (seed + rail * 31 + round * 17) % pool.length;
+      for (var k = 0; k < pool.length; k++) {
+        final movie = pool[(start + k) % pool.length];
+        final key = '${movie.type}:${movie.id}';
+        if (seen.add(key)) {
+          featured.add(movie);
+          break;
+        }
+      }
+    }
+  }
+  return featured;
+}
+
 /// Cinemeta catalogs that never belong on home (2026-11-09 decluttering):
 /// the trailing "Last videos" and "Calendar videos" rows. Pure; unit-tested.
 const hiddenHomeCatalogIds = <String>{'last-videos', 'calendar-videos'};

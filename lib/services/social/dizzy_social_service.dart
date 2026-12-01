@@ -23,7 +23,10 @@ class DizzyUserMatch {
   });
 
   factory DizzyUserMatch.fromJson(Map<String, dynamic> json) => DizzyUserMatch(
-    userId: json['user_id']?.toString() ?? '',
+    // `search_users` returns `user_id`; `resolve_usernames` returns `uid`.
+    // Reading only `user_id` made every resolved row look uid-less, so the
+    // friends list never left its "Dizzy member" fallback (v1.3.7 bug).
+    userId: (json['user_id'] ?? json['uid'])?.toString() ?? '',
     username: json['username']?.toString() ?? '',
     displayName: json['display_name']?.toString() ?? '',
     avatarUrl: json['avatar_url']?.toString(),
@@ -230,7 +233,22 @@ class DizzySocialService {
   static final ValueNotifier<Map<String, String>> resolvedNames =
       ValueNotifier<Map<String, String>>(const {});
 
+  /// uid → profile display name (the free-text name on the profile page).
+  /// Separate from [resolvedNames] because a user can set a display name
+  /// without ever claiming a handle.
+  static final ValueNotifier<Map<String, String>> resolvedDisplayNames =
+      ValueNotifier<Map<String, String>>(const {});
+
+  /// uid → avatar URL. Without this the peer's picture could never render:
+  /// `resolve_usernames` already returns it, but it used to be discarded.
+  static final ValueNotifier<Map<String, String>> resolvedAvatars =
+      ValueNotifier<Map<String, String>>(const {});
+
   static final Set<String> _resolveInFlight = <String>{};
+
+  /// uids the server has already answered for, even when the answer was
+  /// "no username". Keeps [resolveUsernames] from refetching them forever.
+  static final Set<String> _resolvedUids = <String>{};
 
   /// Resolve display names for [uids]. Fail-soft: unknown uids simply stay
   /// absent from [resolvedNames] and callers keep their short-id fallback.
@@ -238,7 +256,7 @@ class DizzySocialService {
     if (!CloudClient.isReady) return;
     final wanted = uids
         .where((u) => u.isNotEmpty)
-        .where((u) => !(resolvedNames.value.containsKey(u)))
+        .where((u) => !_resolvedUids.contains(u))
         .toSet();
     if (wanted.isEmpty) return;
     // Two calls can race on the same batch; only the first fetches.
@@ -251,14 +269,33 @@ class DizzySocialService {
         params: {'p_uids': fresh.toList()},
       );
       if (res is List) {
-        final next = Map<String, String>.from(resolvedNames.value);
+        final nextNames = Map<String, String>.from(resolvedNames.value);
+        final nextDisplay = Map<String, String>.from(
+          resolvedDisplayNames.value,
+        );
+        final nextAvatars = Map<String, String>.from(resolvedAvatars.value);
         for (final row in res) {
           final m = DizzyUserMatch.fromJson(Map<String, dynamic>.from(row));
-          if (m.userId.isNotEmpty && m.username.isNotEmpty) {
-            next[m.userId] = m.username;
+          if (m.userId.isEmpty) continue;
+          _resolvedUids.add(m.userId);
+          if (m.username.isNotEmpty) nextNames[m.userId] = m.username;
+          if (m.displayName.isNotEmpty) {
+            nextDisplay[m.userId] = m.displayName;
           }
+          final avatar = m.avatarUrl?.trim() ?? '';
+          if (avatar.isNotEmpty) nextAvatars[m.userId] = avatar;
         }
-        resolvedNames.value = next;
+        // Mark every uid the server answered for, including rows it left out
+        // (deleted/banned accounts), so we do not retry them every screen.
+        for (final uid in fresh) {
+          _resolvedUids.add(uid);
+        }
+        // Publish display name + avatar first, then names last: listeners
+        // subscribe to [resolvedNames], and ValueNotifier fires synchronously,
+        // so it must be the final write for a repaint to see all three maps.
+        resolvedDisplayNames.value = nextDisplay;
+        resolvedAvatars.value = nextAvatars;
+        resolvedNames.value = nextNames;
       }
     } catch (e) {
       AppLog.d('resolveUsernames: $e');
@@ -267,20 +304,39 @@ class DizzySocialService {
     }
   }
 
-  /// Best-effort display name for a uid — resolved @username, or a neutral
-  /// human label while the resolver has no answer.
+  /// Best-effort display name for a uid — profile display name, then the
+  /// resolved @username, then a neutral human label while the resolver has
+  /// no answer.
   ///
   /// Never returns a raw id or a `friend_<uid>` placeholder: those read as
   /// machine noise to a non-technical user, and the uid is not ours to
   /// surface. The resolver fills the real name in on the next repaint.
   static String displayNameFor(String uid) {
     if (uid.isEmpty) return 'Dizzy member';
+    final display = resolvedDisplayNames.value[uid];
+    if (display != null && display.isNotEmpty) return display;
     final name = resolvedNames.value[uid];
     if (name != null && name.isNotEmpty) return name;
     if (CloudClient.isReady && CloudClient.db.auth.currentUser?.id == uid) {
       return 'You';
     }
     return 'Dizzy member';
+  }
+
+  /// Resolved avatar URL for a uid, or null while it is unknown. Callers
+  /// fall back to an initial-letter circle.
+  static String? avatarFor(String uid) {
+    if (uid.isEmpty) return null;
+    final url = resolvedAvatars.value[uid]?.trim() ?? '';
+    return url.isEmpty ? null : url;
+  }
+
+  /// Resolved @handle for a uid, or '' while unknown. Rows that render the
+  /// handle with an '@' prefix use this so a free-text display name never
+  /// turns into "@Chandan Kumar".
+  static String usernameFor(String uid) {
+    if (uid.isEmpty) return '';
+    return resolvedNames.value[uid] ?? '';
   }
 
   // ── Thread history (DM real-data wiring) ───────────────────────

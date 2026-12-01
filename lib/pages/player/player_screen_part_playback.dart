@@ -625,17 +625,30 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
         url.startsWith('magnet:');
 
     double? mbps;
+    var ladder = const <Rendition>[];
     if (!isTorrentSource && url.startsWith('http')) {
-      mbps = await ThroughputProbe.measureMbps(
+      final headers = PlayerSettings.resolveStreamHeaders(
         url,
-        headers: PlayerSettings.resolveStreamHeaders(
-          url,
-          _currentSource.headers,
-        ),
-        maxBytes: PlayerSettings.dataSaver.value
-            ? 512 * 1024
-            : ThroughputProbe.defaultMaxBytes,
+        _currentSource.headers,
       );
+      if (QualityService.isHlsUrl(url)) {
+        // A playlist's own bytes say nothing about the link: walk to a real
+        // segment and read its ladder at the same time.
+        final sample = await ThroughputProbe.sampleHls(url, headers: headers);
+        mbps = sample.mbps;
+        ladder = sample.renditions;
+        if (ladder.isNotEmpty && _currentSource.renditions.isEmpty) {
+          _currentSource = _currentSource.copyWith(renditions: ladder);
+        }
+      } else {
+        mbps = await ThroughputProbe.measureMbps(
+          url,
+          headers: headers,
+          maxBytes: PlayerSettings.dataSaver.value
+              ? 512 * 1024
+              : ThroughputProbe.defaultMaxBytes,
+        );
+      }
     }
     if (mbps != null) _startupMbps = mbps;
     AppLog.d(
@@ -684,10 +697,25 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
       }
     }
 
-    // HLS masters adapt internally: cap the FIRST rendition by the measured
-    // link so mpv does not start on the 4K variant.
+    // HLS masters adapt internally, but mpv opens the top variant first and
+    // only backs off after its own window. Cap the FIRST rendition to the
+    // best rung this link was measured to sustain.
     if (QualityService.isHlsUrl(_currentSource.url)) {
-      _startHlsCapBps = StartupBandwidthPolicy.hlsCapBps(mbps);
+      // The ladder belongs to the URL that was sampled: a provider step-up
+      // replaces it, and then only the coarse table is safe to use.
+      final chosen = _currentSource.url == url
+          ? StartupBandwidthPolicy.pickRendition(ladder, mbps)
+          : null;
+      if (chosen != null) {
+        _startHlsCapBps = StartupBandwidthPolicy.renditionCapBps(chosen);
+        AppLog.d(
+          '[Quality] start rendition: ${chosen.label} '
+          '(${chosen.bitrate ~/ 1000} kbps) for '
+          '${mbps!.toStringAsFixed(1)} Mbps of ${ladder.length} rungs',
+        );
+      } else {
+        _startHlsCapBps = StartupBandwidthPolicy.hlsCapBps(mbps);
+      }
     }
   }
 

@@ -39,6 +39,7 @@ import '../../widgets/cloud/consent_onboarding_sheet.dart';
 import '../../widgets/onboarding/username_gate_screen.dart';
 import '../../services/cloud/cloud_auth_service.dart';
 import '../../services/legal/legal_acceptance_service.dart';
+import '../../services/social/dizzy_social_service.dart';
 
 /// Trending row (P22 warm catalog edge feed → snapshot → hidden).
 /// Fail-soft by design: offline/empty = no row, never an error.
@@ -606,36 +607,17 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  /// Picks a handful of varied movies to rotate through in the hero —
-  /// one from each of the first few sections so it isn't just a wall of
-  /// the same catalog, deduped by id+type.
+  /// Picks a handful of varied movies to rotate through in the hero.
+  ///
+  /// The rotation is seeded by UTC date + user, so every user gets a fresh
+  /// set each day but the hero stays put within the day (no reshuffle on
+  /// scroll or section arrival). See [pickFeaturedMovies].
   List<Movie> _pickFeatured(List<MovieSection> sections) {
-    final featured = <Movie>[];
-    final seen = <String>{};
-
-    for (final section in sections) {
-      for (final movie in section.movies.where((m) => !isHiddenHeroMovie(m)).take(3)) {
-        final key = '${movie.type}:${movie.id}';
-        if (seen.add(key)) {
-          featured.add(movie);
-          break;
-        }
-      }
-      if (featured.length >= 6) break;
-    }
-
-    // Fallback: if sections were too sparse to get variety, top up from
-    // the first section's list.
-    if (featured.length < 2 && sections.isNotEmpty) {
-      for (final movie in sections.first.movies) {
-        if (isHiddenHeroMovie(movie)) continue;
-        final key = '${movie.type}:${movie.id}';
-        if (seen.add(key)) featured.add(movie);
-        if (featured.length >= 6) break;
-      }
-    }
-
-    return featured;
+    final seed = heroRotationSeed(
+      DateTime.now(),
+      DizzySocialService.currentUsername.value ?? 'dizzy',
+    );
+    return pickFeaturedMovies(sections, seed: seed);
   }
 
   void _navigateToSettings(Offset? tapPosition) async {

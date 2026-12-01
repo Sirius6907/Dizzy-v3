@@ -11,7 +11,22 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import '../../models/stream/stream_model.dart';
+import 'hls_rendition_parser.dart';
+
+/// One HLS link measurement: the speed of the link that will serve playback
+/// plus the ladder the source actually offers (empty = single rendition).
+class HlsSample {
+  final double? mbps;
+  final List<Rendition> renditions;
+
+  const HlsSample({this.mbps, this.renditions = const []});
+
+  static const empty = HlsSample();
+}
 
 class ThroughputProbe {
   /// Never pull more than this for one measurement.
@@ -66,14 +81,159 @@ class ThroughputProbe {
   }) async {
     if (url == null || url.isEmpty) return null;
     final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme) return null;
-    if (uri.scheme != 'http' && uri.scheme != 'https') return null;
-    // TorrServer's loopback endpoint reads from local cache/disk — it says
-    // nothing about the internet link.
-    if (uri.host == '127.0.0.1' || uri.host == 'localhost') return null;
+    if (uri == null || !_isMeasurable(uri)) return null;
     // HLS playlists and one-shot signed URLs cannot be measured meaningfully.
     if (shouldSkip(url)) return null;
+    return _measureUri(uri, headers: headers, maxBytes: maxBytes, maxDuration: maxDuration);
+  }
 
+  /// Measures an HLS source *and* reads its ladder.
+  ///
+  /// A playlist is a few KB of text, so downloading it says nothing about
+  /// the link (that is why [shouldSkip] refuses it). Instead this walks the
+  /// real path: master → its lowest variant (smallest segments, same CDN) →
+  /// first segment bytes. Sample cost stays bounded by [maxBytes].
+  /// Returns [HlsSample.empty] when nothing usable came back.
+  static Future<HlsSample> sampleHls(
+    String? url, {
+    Map<String, String>? headers,
+    int maxBytes = 768 * 1024,
+    Duration maxDuration = defaultMaxDuration,
+  }) async {
+    if (url == null || url.isEmpty) return HlsSample.empty;
+    final uri = Uri.tryParse(url);
+    if (uri == null || !_isMeasurable(uri)) return HlsSample.empty;
+    // Proxied masters carry the playlist inside the query string
+    // (`…/proxy?url=…%2Fmaster.m3u8`), so the extension is matched anywhere.
+    if (!url.toLowerCase().contains('.m3u8')) return HlsSample.empty;
+
+    // Bounded: a hanging playlist must not delay the first open.
+    final master = await _fetchText(uri, headers).timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => null,
+    );
+    if (master == null) return HlsSample.empty;
+
+    var renditions = const <Rendition>[];
+    var mediaUri = uri;
+    var mediaText = master;
+    if (master.toUpperCase().contains('#EXT-X-STREAM-INF')) {
+      renditions = HlsRenditionParser.parseMaster(master, url);
+      if (renditions.isEmpty) return HlsSample.empty;
+      // Lowest rung: smallest segments and the same CDN, so the sample is
+      // fast and still representative of the link.
+      final probeRung = renditions.last;
+      mediaUri = Uri.tryParse(probeRung.url) ?? uri;
+      final variant = await _fetchText(mediaUri, headers).timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => null,
+      );
+      // The ladder is the expensive, high-value part of the sample. A variant
+      // fetch that fails (hotlink wall, expiring signature) must not throw it
+      // away — attach it with an unknown speed instead.
+      if (variant == null) return HlsSample(renditions: renditions);
+      mediaText = variant;
+    }
+
+    final segment = _firstSegment(mediaText, mediaUri);
+    if (segment == null) return HlsSample(renditions: renditions);
+    final mbps = await _measureUri(
+      segment,
+      headers: headers,
+      maxBytes: maxBytes,
+      maxDuration: maxDuration,
+    );
+    return HlsSample(mbps: mbps, renditions: renditions);
+  }
+
+  static bool _isMeasurable(Uri uri) {
+    if (!uri.hasScheme) return false;
+    if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+    // TorrServer's loopback endpoint reads from local cache/disk — it says
+    // nothing about the internet link.
+    return uri.host != '127.0.0.1' && uri.host != 'localhost';
+  }
+
+  /// First non-comment line of a media playlist, resolved against it.
+  ///
+  /// Uses the same proxy-aware resolver as the master parser: a segment URI
+  /// inside a proxied variant is relative to the *inner* playlist, not to the
+  /// proxy endpoint.
+  static Uri? _firstSegment(String playlist, Uri base) {
+    for (final raw in const LineSplitter().convert(playlist)) {
+      final line = raw.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final resolved = HlsRenditionParser.resolveUrl(base.toString(), line);
+      if (resolved.isEmpty) continue;
+      final uri = Uri.tryParse(resolved);
+      if (uri != null &&
+          (uri.scheme == 'http' || uri.scheme == 'https')) {
+        return uri;
+      }
+    }
+    return null;
+  }
+
+  /// Small text fetch for playlists. Null on any failure.
+  static Future<String?> _fetchText(
+    Uri uri,
+    Map<String, String>? headers,
+  ) async {
+    HttpClient? client;
+    try {
+      client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 5);
+      final req = await client
+          .openUrl('GET', uri)
+          .timeout(const Duration(seconds: 4));
+      _applyHeaders(req, headers);
+      final resp = await req.close().timeout(const Duration(seconds: 5));
+      if (resp.statusCode >= 400) {
+        await resp.drain<void>();
+        return null;
+      }
+      final body = await resp
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join()
+          .timeout(const Duration(seconds: 8));
+      // Playlists are tiny; anything huge is an HTML error page.
+      if (body.length > 256 * 1024) return null;
+      return body;
+    } catch (_) {
+      return null;
+    } finally {
+      try {
+        client?.close(force: true);
+      } catch (_) {}
+    }
+  }
+
+  static void _applyHeaders(HttpClientRequest req, Map<String, String>? headers) {
+    req.headers.set('Accept', '*/*');
+    req.headers.set(
+      'User-Agent',
+      headers?['User-Agent'] ??
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    );
+    for (final k in headers?.keys ?? const <String>[]) {
+      final v = headers![k];
+      if (v == null || v.isEmpty) continue;
+      final lower = k.toLowerCase();
+      if (lower == 'range' || lower == 'user-agent') continue;
+      try {
+        req.headers.set(k, v);
+      } catch (_) {}
+    }
+  }
+
+  /// Bounded range read of [uri]'s first bytes → Mbps. Null when no
+  /// trustworthy sample exists.
+  static Future<double?> _measureUri(
+    Uri uri, {
+    Map<String, String>? headers,
+    required int maxBytes,
+    required Duration maxDuration,
+  }) async {
     HttpClient? client;
     StreamSubscription<List<int>>? sub;
     final clock = Stopwatch()..start();
@@ -93,23 +253,7 @@ class ThroughputProbe {
           .openUrl('GET', uri)
           .timeout(const Duration(seconds: 3));
       req.headers.set('Range', 'bytes=0-${maxBytes - 1}');
-      req.headers.set(
-        'User-Agent',
-        headers?['User-Agent'] ??
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      );
-      final headerKeys = headers?.keys ?? const <String>[];
-      for (final k in headerKeys) {
-        final v = headers![k];
-        if (v == null || v.isEmpty) continue;
-        if (k.toLowerCase() == 'range' || k.toLowerCase() == 'user-agent') {
-          continue;
-        }
-        try {
-          req.headers.set(k, v);
-        } catch (_) {}
-      }
-      req.headers.set('Accept', '*/*');
+      _applyHeaders(req, headers);
 
       final resp = await req.close().timeout(const Duration(seconds: 3));
       if (resp.statusCode >= 400) {
