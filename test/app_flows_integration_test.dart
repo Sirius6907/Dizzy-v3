@@ -54,8 +54,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Social Hub'), findsOneWidget);
-      expect(find.text('Listen Together'), findsOneWidget);
+      // v1.3.8: the sheet header is now "Listen Together" (it appears twice,
+      // header + section), so the old "Social Hub" title no longer exists.
+      expect(find.byType(SocialHubSheet), findsOneWidget);
+      expect(find.text('One room. Everyone in sync.'), findsOneWidget);
+      expect(find.text('Listen Together'), findsWidgets);
       expect(find.text('Start a jam room'), findsOneWidget);
       expect(find.text('Join with code'), findsOneWidget);
     });

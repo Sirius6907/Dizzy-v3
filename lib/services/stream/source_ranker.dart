@@ -30,13 +30,14 @@ class RankerContext {
 /// component of [score] by name, so "why did this source win" is answerable
 /// without re-deriving the arithmetic.
 class SourceRanker {
-  /// The providers the owner verified live against the real upstream
-  /// (2026-11-16 probe): RiveStream and FlaxMovies both answer with
-  /// playable HLS. They lead every list and every failover chain.
+  /// TEMPORARY SEED (v1.3.8 P5): the providers the owner verified live
+  /// against the real upstream (2026-11-16 probe) lead every list and every
+  /// failover chain. This is a hand-maintained override, not a ranking result:
+  /// it stays until a live yield probe can score providers on their own.
   static const Set<String> promotedProviders = {'rivestream', 'flaxmovies'};
 
-  /// Same pair, in playback priority: RiveStream is primary, FlaxMovies
-  /// secondary. Every list and failover chain keeps this order.
+  /// Same temporary seed, in playback priority: RiveStream is primary,
+  /// FlaxMovies secondary. Every list and failover chain keeps this order.
   static const List<String> promotedProviderOrder = ['rivestream', 'flaxmovies'];
 
   /// 0 for RiveStream, 1 for FlaxMovies, 99 for everything else.
@@ -74,6 +75,10 @@ class SourceRanker {
   }
 
   static const int _wAddonHistory = 40;
+
+  /// P4 (v1.3.8): the exact stream that played last time outranks a source
+  /// that merely shares its addon, so first play can reuse what worked.
+  static const int _wLastGoodExact = 20;
   static const int _wDebrid = 25;
   static const int _wHttpDirect = 20;
   static const int _wSeeders = 15;
@@ -137,8 +142,13 @@ class SourceRanker {
     final breakdown = <String, int>{};
 
     // 1. Addon that worked before for this title's history.
+    final historyFingerprint = ctx.lastGoodByAddon[s.addonName];
     breakdown['addonHistory'] = ctx.lastGoodByAddon.containsKey(s.addonName)
         ? _wAddonHistory
+        : 0;
+    breakdown['lastGoodExact'] =
+        historyFingerprint != null && historyFingerprint == fingerprint(s)
+        ? _wLastGoodExact
         : 0;
 
     // 2. Debrid direct streams (Torbox etc.) — fastest + most reliable.
@@ -229,14 +239,13 @@ class SourceRanker {
     return indexed.map((e) => e.value).toList();
   }
 
-  /// The failover chain: ranked best-first, without the sources the liveness
-  /// probe already proved dead. Switching to a known-dead source is what
-  /// produced a black screen instead of the next working source.
+  /// The ONE playback order (v1.3.8 P5/P6): every consumer calls this, so the
+  /// list the user sees is the list failover walks.
   ///
-  /// Direct HTTP links come before torrents: a torrent has to gather
-  /// metadata and peers (tens of seconds), a direct link can start right
-  /// away.
-  static List<StreamSource> buildFailoverChain(
+  /// Tiers: promoted HTTP seed -> other HTTP -> embed -> torrent. Inside a
+  /// tier the additive score from [explain] decides. Direct HTTP links come
+  /// before torrents because a torrent has to gather metadata and peers.
+  static List<StreamSource> orderForPlayback(
     Iterable<StreamSource> sources,
     RankerContext ctx,
   ) {
@@ -244,11 +253,6 @@ class SourceRanker {
     final embeds = <StreamSource>[];
     final torrents = <StreamSource>[];
     for (final source in sources) {
-      if (source.probeDead) continue;
-      // v1.3.5 tiers: verified direct HTTP → embed webview → torrents. An
-      // embed costs a page load before any video appears, so it must never
-      // beat a direct link; a torrent costs metadata + peers, so it stays
-      // behind both.
       if (source.isEmbedSource) {
         embeds.add(source);
         continue;
@@ -259,8 +263,6 @@ class SourceRanker {
         alive.add(source);
       }
     }
-    // The promoted pair leads every tier: they are the only providers the
-    // owner verified live, and they answer with playable HLS.
     final promoted = alive.where(isPromoted).toList();
     final rest = alive.where((s) => !isPromoted(s)).toList();
     return [
@@ -269,6 +271,16 @@ class SourceRanker {
       ...order(embeds, ctx),
       ...order(torrents, ctx),
     ];
+  }
+
+  /// The failover chain: [orderForPlayback] without the sources the liveness
+  /// probe already proved dead. Switching to a known-dead source is what
+  /// produced a black screen instead of the next working source.
+  static List<StreamSource> buildFailoverChain(
+    Iterable<StreamSource> sources,
+    RankerContext ctx,
+  ) {
+    return orderForPlayback(sources.where((s) => !s.probeDead), ctx);
   }
 
   // ── helpers ────────────────────────────────────────────────────────

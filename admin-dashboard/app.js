@@ -732,7 +732,65 @@ async function loadScrapers() {
     $('killJson').value = JSON.stringify(kill, null, 2);
     const cd = await sb.from('remote_config').select('value').eq('key', 'scraper_cooldown_days').single();
     if (cd.data) $('cooldownDays').value = cd.data.value;
+
+    // P12 (v1.3.8): three health cards. If the RPC has not been applied yet
+    // the cards say so instead of staying on "loading…".
+    try { await renderPlaybackHealth(); }
+    catch (e) {
+      const msg = emptyState('⚠️', 'Card unavailable', e.message);
+      ['playbackFailures', 'sourceOutcomes', 'scraperYield'].forEach((id) => {
+        const el = $(id);
+        if (el) el.innerHTML = msg;
+      });
+    }
   } catch (e) { toast('Scrapers failed: ' + e.message, 'err'); }
+}
+
+// ── P12 (v1.3.8): playback + source health ──
+// One read-only RPC (admin_playback_health) feeds all three cards. No card
+// assumes rows: zero data is a valid, explained empty state.
+async function renderPlaybackHealth() {
+  const h = (await rpc('admin_playback_health')) || {};
+
+  const pf = h.playback_failures || [];
+  const pfEl = $('playbackFailures');
+  if (pfEl) pfEl.innerHTML = pf.length === 0
+    ? emptyState('🩺', 'No playback failures', 'Nothing reported in the last 30 days.')
+    : pf.map((r) => `<div class="vote">
+        <div class="v-main">
+          <div class="mono" style="font-size:12.5px">${esc(r.reason || 'unknown')}</div>
+          <div class="v-meta">${fmtNum(r.devices)} device${Number(r.devices) === 1 ? '' : 's'} · last seen ${ago(r.last_at)}</div>
+        </div>
+        <div class="v-n">${fmtNum(r.n)}</div>
+      </div>`).join('');
+
+  const so = h.source_outcomes || [];
+  const soEl = $('sourceOutcomes');
+  if (soEl) soEl.innerHTML = so.length === 0
+    ? emptyState('📡', 'No source outcomes yet', 'Play starts and failures appear once a v1.3.8 build reports.')
+    : so.map((r) => {
+        const ok = r.ok === true;
+        const line = ok ? 'ok' : (r.reason || 'failed');
+        return `<div class="vote ${ok ? 'sev-lo' : 'sev-hi'}">
+          <div class="v-main">
+            <div class="mono" style="font-size:12.5px">${ok ? '🟢' : '🔴'} ${esc(r.addon || 'unknown')} · ${esc(r.source || 'unknown')}</div>
+            <div class="v-meta">${esc(line)} · last seen ${ago(r.last_at)}</div>
+          </div>
+          <div class="v-n">${fmtNum(r.n)}</div>
+        </div>`;
+      }).join('');
+
+  const sy = h.scraper_yield || [];
+  const syEl = $('scraperYield');
+  if (syEl) syEl.innerHTML = sy.length === 0
+    ? emptyState('🧲', 'No scraper reports', 'No yield or error reports in the last 7 days.')
+    : sy.map((r) => `<div class="vote">
+        <div class="v-main">
+          <div class="mono" style="font-size:12.5px">${esc(r.scraper || 'unknown')} · ${esc(r.kind || 'empty')}</div>
+          <div class="v-meta">${fmtNum(r.reporters)} reporter${Number(r.reporters) === 1 ? '' : 's'} · last seen ${ago(r.last_at)}</div>
+        </div>
+        <div class="v-n">${fmtNum(r.n)}</div>
+      </div>`).join('');
 }
 function killOne(name) {
   let kill = {};

@@ -36,6 +36,7 @@ import '../../services/player/auto_skip_policy.dart';
 import '../../services/player/auto_quality_policy.dart';
 import '../../services/player/playback_start_policy.dart';
 import '../../services/taste/taste_event_service.dart';
+import '../../services/taste/playback_telemetry.dart';
 import '../../services/player/audio_track_preference.dart';
 import '../../services/player/dub_mode_service.dart';
 import '../../services/player/bandwidth_meter.dart';
@@ -344,6 +345,10 @@ class _PlayerScreenState extends State<PlayerScreen>
   /// only guard for that state.
   Timer? _startupWatchdog;
   DateTime _startupBegan = DateTime.now();
+
+  /// P7 (v1.3.8): first-frame facts for the current source, attached to the
+  /// 30 s play event. Null until a real frame is decoded for this source.
+  Map<String, dynamic>? _playbackStartedMeta;
   Duration _lastProgressPosition = Duration.zero;
   DateTime _lastProgressAt = DateTime.now();
 

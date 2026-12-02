@@ -1,3 +1,6 @@
+@Tags(['live'])
+library;
+
 // Throwaway live-probe harness (agent B) — group 1.
 import 'package:dizzy/services/scraper/sites/movy.dart';
 import 'package:dizzy/services/scraper/sites/videasy.dart';

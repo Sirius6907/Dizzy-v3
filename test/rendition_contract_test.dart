@@ -87,10 +87,12 @@ b.m3u8
         addonName: 'a',
         renditions: const [Rendition(label: '720p', url: 'u')],
       );
-      expect(
-        SourceRanker.score(rich, ctx) - SourceRanker.score(plain, ctx),
-        15,
-      );
+      // v1.3.8: the contract is that renditions contribute +15, not that the
+      // raw score delta is 15. Since b3ce593d the plain MP4 source also earns
+      // the +6 fast-start container bonus while the rich m3u8 earns 0, so the
+      // raw delta is 9. Assert the component, then that rich still wins.
+      expect(SourceRanker.explain(rich, ctx)['renditions'], 15);
+      expect(SourceRanker.explain(plain, ctx)['renditions'], 0);
       // Rich source wins the order even listed second.
       final ordered = SourceRanker.order([plain, rich], ctx);
       expect(ordered.first.url, 'https://c/m.m3u8');

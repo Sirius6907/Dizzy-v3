@@ -158,7 +158,8 @@ void main() {
       expect(opened, isEmpty);
       expect(notices, 0);
 
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      // 1200 ms candidate-selection window, watch_resolve_controller.dart:94
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
       expect(opened.map((s) => s.addonName), ['english-alive']);
       expect(exposed.map((s) => s.addonName), contains('english-alive'));
       expect(notices, 1);
@@ -216,7 +217,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(opened, isEmpty);
 
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      // 1200 ms candidate-selection window, watch_resolve_controller.dart:94
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
       expect(opened.map((s) => s.addonName), ['english-alive']);
       expect(notices, 1);
 
@@ -230,6 +232,40 @@ void main() {
       await feed.close();
       DubModeService.mode.value = AudioDubMode.english;
     });
+  });
+
+  test('an embed winner opens instead of ending in a silent no-op', () async {
+    // v1.3.8 P1 regression: this source has no `url`, only `externalUrl`.
+    // The race declared it the winner; the gate used to reject it and the
+    // settled winner future could never fire again.
+    final embed = StreamSource(
+      addonName: 'vidfast',
+      title: 'T',
+      externalUrl: 'https://vidfast.vc/movie/1?autoPlay=true',
+      behaviorHints: const {'dizzyEmbed': true},
+    );
+    final opened = <StreamSource>[];
+    final c = WatchResolveController(
+      type: 'movie',
+      streamId: 'tt1',
+      title: 'T',
+      mediaTitle: 'T',
+      embeddedStreams: [embed],
+      isMounted: () => true,
+      shouldAutoOpen: () => true,
+      hindiCountReader: () => 99,
+      onBatch: (_) {},
+      onLoadingDone: () {},
+      onInstantOpen: opened.add,
+      onEnglishFallback: () {},
+      scrapeOverride: const Stream<StreamSource>.empty(),
+      probeFn: (_) async => true,
+    );
+    await c.start();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    c.dispose();
+
+    expect(opened, [embed]);
   });
 
   test('empty flush is a no-op; dispose/cancelAutoplay never throw', () {

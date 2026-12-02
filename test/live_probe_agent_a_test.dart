@@ -1,3 +1,6 @@
+@Tags(['live'])
+library;
+
 // TEMPORARY live-probe harness for Group A HTTP scrapers.
 // Exercises the real scraper code paths against live upstreams.
 // Usage: flutter test test/live_probe_agentA_test.dart --reporter expanded

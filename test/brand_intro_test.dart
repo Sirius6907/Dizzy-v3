@@ -60,15 +60,15 @@ void main() {
   });
 
   group('DizzyBrandIntro', () {
-    testWidgets('completes once, not before 2760ms', (tester) async {
+    testWidgets('completes once, not before 3060ms', (tester) async {
       int finished = 0;
       await _boot(tester, onFinished: () => finished++);
       await tester.pump();
 
-      await tester.pump(const Duration(milliseconds: 2700));
+      await tester.pump(const Duration(milliseconds: 3000));
       expect(finished, 0);
 
-      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 80));
       expect(finished, 1);
 
       await tester.pump(const Duration(milliseconds: 1000));
@@ -131,7 +131,7 @@ void main() {
       );
       await tester.pump();
 
-      for (int i = 0; i < 6; i++) {
+      for (int i = 0; i < 7; i++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
       expect(tester.takeException(), isNull);
@@ -173,11 +173,7 @@ void main() {
     });
 
     testWidgets('reduced motion keeps one constant soft blur', (tester) async {
-      await _boot(
-        tester,
-        onFinished: () {},
-        disableAnimations: true,
-      );
+      await _boot(tester, onFinished: () {}, disableAnimations: true);
       await tester.pump();
 
       await tester.pump(const Duration(milliseconds: 200));
@@ -237,16 +233,14 @@ void main() {
       // `_playedThisLaunch` is process-global, so this is the only host test.
       await tester.pumpWidget(
         const MaterialApp(
-          home: BrandIntroHost(
-            child: Scaffold(body: Text('app')),
-          ),
+          home: BrandIntroHost(child: Scaffold(body: Text('app'))),
         ),
       );
       await tester.pump();
       expect(find.byType(DizzyBrandIntro), findsOneWidget);
 
-      // The intro hands off at 2760ms; the host owns the last 240ms.
-      await tester.pump(const Duration(milliseconds: 2800));
+      // The intro hands off at 3060ms; the host owns the last 240ms.
+      await tester.pump(const Duration(milliseconds: 3100));
       await tester.pump(const Duration(milliseconds: 240));
       await tester.pump(const Duration(milliseconds: 16));
 
@@ -256,9 +250,7 @@ void main() {
       // A rebuild must not bring it back.
       await tester.pumpWidget(
         const MaterialApp(
-          home: BrandIntroHost(
-            child: Scaffold(body: Text('app')),
-          ),
+          home: BrandIntroHost(child: Scaffold(body: Text('app'))),
         ),
       );
       await tester.pump();

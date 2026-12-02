@@ -152,6 +152,11 @@ class _EmbedWebviewPlayerState extends State<EmbedWebviewPlayer> {
   int _blocked = 0;
   String _pageHost = '';
 
+  /// Two triggers can fail this page (main-frame error, capture timeout), and
+  /// a second onGiveUp would make the player switch sources twice. The latch
+  /// makes "exactly once" a property of the code, not of the timing.
+  final EmbedGiveUpLatch _giveUp = EmbedGiveUpLatch();
+
   @override
   void initState() {
     super.initState();
@@ -173,8 +178,20 @@ class _EmbedWebviewPlayerState extends State<EmbedWebviewPlayer> {
     setState(() => _booting = false);
     _captureTimer = Timer(widget.captureTimeout, () {
       if (_captured || !mounted) return;
-      debugPrint('[Embed] no media URL captured — keeping in-webview playback');
+      // Nothing was captured, and Dart cannot tell a muted player shell from
+      // a dead one. Keeping the webview forever is the silent dead end of
+      // v1.3.8 P1, so fail over once with a reason instead.
+      _failOver(reason: 'timeout');
     });
+  }
+
+  /// Fail over at most once, with a reason in the log.
+  void _failOver({required String reason}) {
+    if (!_giveUp.tryFire()) return;
+    _captureTimer?.cancel();
+    debugPrint('[Embed] giving up on source: $reason');
+    if (mounted) setState(() => _failed = true);
+    widget.onGiveUp?.call();
   }
 
   @override
@@ -278,8 +295,7 @@ class _EmbedWebviewPlayerState extends State<EmbedWebviewPlayer> {
           onReceivedError: (controller, request, error) {
             if (request.isForMainFrame != true) return;
             debugPrint('[Embed] page error: ${error.description}');
-            if (mounted) setState(() => _failed = true);
-            widget.onGiveUp?.call();
+            _failOver(reason: 'load_error');
           },
         ),
         if (_captured)
@@ -291,6 +307,23 @@ class _EmbedWebviewPlayerState extends State<EmbedWebviewPlayer> {
           ),
       ],
     );
+  }
+}
+
+/// One-shot latch for embed failure. Extracted from the widget so the
+/// "onGiveUp fires exactly once" acceptance case is testable without a
+/// platform webview (v1.3.8 P1).
+class EmbedGiveUpLatch {
+  bool _fired = false;
+
+  /// True while no failure has been reported yet.
+  bool get hasFired => _fired;
+
+  /// Returns true exactly once, however many triggers call it.
+  bool tryFire() {
+    if (_fired) return false;
+    _fired = true;
+    return true;
   }
 }
 

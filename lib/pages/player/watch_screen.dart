@@ -77,27 +77,6 @@ class _WatchScreenState extends State<WatchScreen>
   final ScrollController _sourcesScrollController = ScrollController();
   final ScrollController _mainScrollController = ScrollController();
 
-  // Addon priority caching
-  Map<String, int>? _cachedAddonOrder;
-  Map<String, int> get _addonOrder {
-    if (_cachedAddonOrder != null) return _cachedAddonOrder!;
-    final map = <String, int>{};
-    final allAddons = AddonManager.instance.addons;
-    for (int i = 0; i < allAddons.length; i++) {
-      final a = allAddons[i];
-      map[a.manifest.name.toLowerCase()] = i;
-      map[a.manifest.id.toLowerCase()] = i;
-      if (a.manifest.id == 'builtin.dizzyhttp' ||
-          a.baseUrl == 'builtin:dizzyhttp') {
-        map['dizzyhttp'] = i;
-      }
-      if (a.manifest.id == 'builtin.dizzy' || a.baseUrl == 'builtin:dizzy') {
-        map['dizzy'] = i;
-      }
-    }
-    return _cachedAddonOrder = map;
-  }
-
   @override
   void initState() {
     super.initState();
@@ -137,6 +116,10 @@ class _WatchScreenState extends State<WatchScreen>
       episode: widget.selectedEpisode?.episode,
       mediaTitle: widget.detail.name,
       embeddedStreams: widget.selectedEpisode?.streams ?? const [],
+      // P4 (v1.3.8): title-scoped history key, so first play can consult
+      // what actually played last time. Episodes derive their slot inside
+      // the controller from season/episode.
+      historyKey: 'dizzy:${widget.detail.id}',
       isMounted: () => mounted,
       shouldAutoOpen: () =>
           !_userPickedSource && PlayerSettings.autoplayFirstVerified.value,
@@ -309,9 +292,6 @@ class _WatchScreenState extends State<WatchScreen>
           .toList();
     }
 
-    // Cached dynamic addon priority lookup from user's installed addons order
-    final addonOrder = _addonOrder;
-
     if (_selectedSeederFilter == 'most') {
       list.sort((a, b) => (b.seeders ?? 0).compareTo(a.seeders ?? 0));
     } else if (_selectedSizeFilter == 'largest') {
@@ -323,20 +303,10 @@ class _WatchScreenState extends State<WatchScreen>
         ),
       );
     } else {
-      list.sort((a, b) {
-        // The promoted pair (RiveStream / FlaxMovies) leads the list for
-        // every title — they are the only providers verified live.
-        final byTier = SourceRanker.tierOf(a).compareTo(SourceRanker.tierOf(b));
-        if (byTier != 0) return byTier;
-        final orderA = addonOrder[a.addonName.toLowerCase()] ?? 999;
-        final orderB = addonOrder[b.addonName.toLowerCase()] ?? 999;
-        if (orderA != orderB) {
-          return orderA.compareTo(orderB);
-        }
-        final qComp = b.qualityRank.compareTo(a.qualityRank);
-        if (qComp != 0) return qComp;
-        return (b.seeders ?? 0).compareTo(a.seeders ?? 0);
-      });
+      // P5/P6 (v1.3.8): one order authority. The sheet and the failover
+      // chain call the same function, so what the user sees is what plays.
+      // Addon install order no longer overrides quality or seeders.
+      list = SourceRanker.orderForPlayback(list, const RankerContext());
     }
     return list;
   }

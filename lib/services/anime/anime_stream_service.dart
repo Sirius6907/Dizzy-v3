@@ -9,7 +9,10 @@ class AnimeStreamService {
   final AnimeScraperService _scraper = AnimeScraperService.instance;
 
   List<AnimeEpisode> getEpisodes(AnimeMedia anime) {
-    final count = anime.totalEpisodes > 0 ? anime.totalEpisodes : 24;
+    // P9: the count comes from the metadata resolver, never a made-up 24.
+    // Unknown (0) means there is no episode list to show yet.
+    final count = anime.resolvedEpisodeCount;
+    if (count <= 0) return const [];
     return List.generate(
       count,
       (i) => AnimeEpisode(

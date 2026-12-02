@@ -5,6 +5,7 @@ import '../../../services/errors/app_log.dart';
 import '../../../services/player/dub_mode_service.dart';
 import '../../../services/stream/dub_filter.dart';
 import '../../../services/stream/instant_play_gate.dart';
+import '../../../services/stream/last_good_source_store.dart';
 import '../../../services/stream/source_ranker.dart';
 import '../../../services/stream/stream_health_checker.dart';
 import '../../../services/stream/stream_probe_race.dart';
@@ -37,6 +38,7 @@ class WatchResolveController {
     this.scrapeOverride,
     this.hindiFirstWindow = const Duration(seconds: 4),
     this.probeFn,
+    this.historyKey,
   });
 
   // ── Resolve inputs (were `widget.*` reads) ──────────────────────────
@@ -67,6 +69,11 @@ class WatchResolveController {
   /// a dead Hindi entry must not starve a working stream that whole time.
   final Duration hindiFirstWindow;
 
+  /// P4 (v1.3.8): title-scoped key for [LastGoodSourceStore], so the first
+  /// resolve can consult what actually played last time. Null in unit tests
+  /// and anywhere the caller does not know the title id.
+  final String? historyKey;
+
   /// Test seam for the health probe. Null uses the real checker.
   final Future<bool> Function(StreamSource source)? probeFn;
 
@@ -93,8 +100,13 @@ class WatchResolveController {
   /// for a fast one to beat a heavier file that verified first.
   static const Duration _selectionWindow = Duration(milliseconds: 1200);
 
+  /// P4 (v1.3.8): what played last time for this title, loaded once per
+  /// resolve. Empty for tests and for a first-ever play.
+  Map<String, String> _history = const {};
+
   RankerContext get _rankerContext => RankerContext(
     preferredLang: DubModeService.isHindi ? 'hindi' : null,
+    lastGoodByAddon: _history,
   );
   bool _fallbackReleased = false;
 
@@ -118,6 +130,16 @@ class WatchResolveController {
     // Every scraped source is health-probed in parallel; the FIRST one
     // verified alive auto-opens the player (unless the user has already
     // picked a source or autoplay is disabled in settings).
+    if (shouldAutoOpen() && historyKey != null) {
+      // P4: first play consults history. A prefs read of a few ms is cheap
+      // next to starting on a source that already proved it works.
+      _history = await LastGoodSourceStore.addonHistoryFor(
+        titleKey: historyKey!,
+        episodeKey: (season != null && episode != null)
+            ? '${historyKey!}:S${season}E$episode'
+            : null,
+      );
+    }
     if (shouldAutoOpen()) {
       final race = StreamProbeRace(
         probeFn: probeFn ?? StreamHealthChecker.isAlive,
@@ -156,7 +178,16 @@ class WatchResolveController {
         if (!shouldAutoOpen()) return;
         // F1: the gate takes the first valid source; later winners are
         // ignored so a slow-but-alive source can never cut in.
-        if (_autoplayGate.offer(src) != InstantPlayDecision.playNow) return;
+        //
+        // v1.3.8 P1: this is the race winner, and the winner future settles
+        // once. Asking the gate to re-validate it meant an embed (which
+        // carries externalUrl, not url) was rejected here and the settled
+        // future could never fire again - a permanent no-op. A verified
+        // winner is accepted as-is; autoplay and single-win still apply.
+        if (_autoplayGate.offerVerified(src) !=
+            InstantPlayDecision.playNow) {
+          return;
+        }
         onInstantOpen(src);
       });
     }
@@ -399,48 +430,13 @@ class WatchResolveController {
     return 1;
   }
 
-  /// Stable rank: protocol, seeders, quality/bitrate, title; arrival order
-  /// is the final tiebreaker (explicit index sort — Dart's sort isn't stable).
-  static void _sortForExposure(List<StreamSource> batch) {
-    final order = List<int>.generate(batch.length, (i) => i);
-    order.sort((a, b) {
-      final byRank = _compareForExposure(batch[a], batch[b]);
-      return byRank != 0 ? byRank : a.compareTo(b);
-    });
-    final sorted = [for (final i in order) batch[i]];
-    for (var i = 0; i < batch.length; i++) {
-      batch[i] = sorted[i];
-    }
-  }
-
-  static int _compareForExposure(StreamSource a, StreamSource b) {
-    // The promoted pair leads the list: they are the only providers the
-    // owner verified live, and their rows are what the user should see
-    // first for every title.
-    final byPromoted = SourceRanker.tierOf(a).compareTo(SourceRanker.tierOf(b));
-    if (byPromoted != 0) return byPromoted;
-
-    final byProtocol = _protocolTier(b).compareTo(_protocolTier(a));
-    if (byProtocol != 0) return byProtocol;
-
-    final bySeeders = (b.seeders ?? 0).compareTo(a.seeders ?? 0);
-    if (bySeeders != 0) return bySeeders;
-
-    final byQuality = b.qualityRank.compareTo(a.qualityRank);
-    if (byQuality != 0) return byQuality;
-
-    final byBitrate = _maxBitrate(b).compareTo(_maxBitrate(a));
-    if (byBitrate != 0) return byBitrate;
-
-    return a.displayTitle.toLowerCase().compareTo(b.displayTitle.toLowerCase());
-  }
-
-  static int _maxBitrate(StreamSource source) {
-    var max = 0;
-    for (final rendition in source.renditions) {
-      if (rendition.bitrate > max) max = rendition.bitrate;
-    }
-    return max;
+  /// P5/P6 (v1.3.8): the sheet uses the same order function as failover.
+  /// Re-sorts in place so callers keep their list identity.
+  void _sortForExposure(List<StreamSource> batch) {
+    final sorted = SourceRanker.orderForPlayback(batch, _rankerContext);
+    batch
+      ..clear()
+      ..addAll(sorted);
   }
 
   /// User tapped a source manually — stop the autoplay race (was inline

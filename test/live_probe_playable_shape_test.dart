@@ -1,3 +1,6 @@
+@Tags(['live'])
+library;
+
 // Why did every playable probe come back 0?
 //
 // Takes a real stream URL from the app's own scraper and tries the byte

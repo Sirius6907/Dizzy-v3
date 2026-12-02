@@ -20,6 +20,17 @@ class MultiEmbedScraper extends StreamScraper {
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   };
 
+  /// True for both link shapes 2embed serves: the relative `.../xps...`
+  /// redirect and a direct `play.xpass.top/e/<kind>/<id>` page.
+  ///
+  /// v1.3.8 P3: matching only `/xps` skipped the direct host entirely, so a
+  /// title whose live link was the direct URL produced no sources even
+  /// though the same parsing below would have resolved it.
+  static bool isXpassUrl(String url) {
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    return host == 'play.xpass.top' || url.contains('/xps');
+  }
+
   @override
   Future<List<StreamSource>> scrape({
     required String type,
@@ -85,7 +96,7 @@ class MultiEmbedScraper extends StreamScraper {
 
       for (final sUrl in serverUrls) {
         if (sources.length >= 6) break;
-        if (sUrl.contains('/xps')) {
+        if (isXpassUrl(sUrl)) {
           // XPS Chain: play.xpass.top -> playlist.json -> m3u8
           final uri = Uri.parse(sUrl);
           final pImdb = uri.queryParameters['imdb'] ?? imdbId ?? '';

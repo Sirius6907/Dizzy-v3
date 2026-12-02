@@ -1,3 +1,6 @@
+@Tags(['live'])
+library;
+
 // TEMPORARY — v1.3.5 M2 Task 7: liveness audit of every active HTTP scraper.
 //
 // What it measures, per scraper x title:

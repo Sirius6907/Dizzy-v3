@@ -780,6 +780,7 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
   void _armStartupWatchdog(Duration limit) {
     _startupWatchdog?.cancel();
     _startupBegan = DateTime.now();
+    _playbackStartedMeta = null;
     // The previous source's progress must not satisfy this guard.
     _lastProgressPosition = Duration.zero;
     _lastProgressAt = _startupBegan;
@@ -798,6 +799,7 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
           _startupProgress >= const Duration(seconds: 1) ||
           _lastBufferedSeen >= const Duration(seconds: 4);
       if (played) {
+        _recordPlaybackStarted();
         timer.cancel();
         _startupWatchdog = null;
         return;
@@ -813,6 +815,64 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
       );
       _attemptSilentFailover(reason: 'startup-timeout');
     });
+  }
+
+  /// P7: capture the first-frame facts once per source. Attached to the
+  /// existing 30 s play event so a title still produces exactly one weighted
+  /// play row; a source that dies first produces only its failure row.
+  void _recordPlaybackStarted() {
+    if (_playbackStartedMeta != null) return;
+    final elapsed = DateTime.now().difference(_startupBegan).inMilliseconds;
+    _playbackStartedMeta = PlaybackTelemetry.successMeta(
+      source: _currentSource.name ?? _currentSource.addonName,
+      addon: _currentSource.addonName,
+      firstFrameMs: elapsed,
+      episode: _currentEpisode?.episode,
+    );
+  }
+
+  /// P7: one row per failed source, reason from the closed enum.
+  void _recordSourceFailure(String failoverReason) {
+    final detail = widget.detail;
+    if (detail == null) return;
+    TasteEventService.record(
+      TasteEventKind.play,
+      entityType: detail.type.toLowerCase() == 'series' ? 'tv' : 'movie',
+      entityId: detail.id,
+      title: detail.name,
+      genres: detail.genres,
+      adult: _isAdultPlayback,
+      meta: PlaybackTelemetry.failureMeta(
+        source: _currentSource.name ?? _currentSource.addonName,
+        addon: _currentSource.addonName,
+        reason: PlaybackTelemetry.reasonFromFailover(failoverReason),
+      ),
+    );
+  }
+
+  /// P7: the chain is exhausted. Records the terminal row and reports the
+  /// `playback_failed` code through the existing error path.
+  void _recordTerminalFailure() {
+    final detail = widget.detail;
+    final meta = PlaybackTelemetry.terminalMeta(
+      reason: PlaybackFailReason.noSource,
+      attempts: _playGate.switches,
+      sourceCount: _failoverChain.length + 1,
+    );
+    if (detail != null) {
+      TasteEventService.record(
+        TasteEventKind.play,
+        entityType: detail.type.toLowerCase() == 'series' ? 'tv' : 'movie',
+        entityId: detail.id,
+        title: detail.name,
+        genres: detail.genres,
+        adult: _isAdultPlayback,
+        meta: meta,
+      );
+    }
+    unawaited(PlaybackTelemetry.reportTerminalFailure(
+      PlaybackFailReason.noSource,
+    ));
   }
 
   /// Arms the stall watchdog + last-good recorder once playback starts.
@@ -970,6 +1030,9 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
       return;
     }
 
+    // P7: the source we are leaving failed; record why before advancing.
+    _recordSourceFailure(reason);
+
     // F1: the gate decides whether we may switch and which source is next.
     // A dead chain (or the switch cap) hands the choice to the picker.
     final next = _playGate.advance(
@@ -977,6 +1040,7 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
       failed: _currentSource,
     );
     if (next == null) {
+      _recordTerminalFailure();
       _failoverChain = [];
       _openSourcesPanelWithError(null); // let the user decide now
       return;
@@ -1414,6 +1478,16 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
     final detail = widget.detail!;
     if (!_tastePlayLogged && pos >= 30) {
       _tastePlayLogged = true;
+      final meta =
+          _playbackStartedMeta ??
+          PlaybackTelemetry.successMeta(
+            source: _currentSource.name ?? _currentSource.addonName,
+            addon: _currentSource.addonName,
+            firstFrameMs: DateTime.now()
+                .difference(_startupBegan)
+                .inMilliseconds,
+            episode: _currentEpisode?.episode,
+          );
       TasteEventService.record(
         TasteEventKind.play,
         entityType: detail.type.toLowerCase() == 'series' ? 'tv' : 'movie',
@@ -1421,6 +1495,7 @@ extension _PlayerScreenStatePlaybackEngine on _PlayerScreenState {
         title: detail.name,
         genres: detail.genres,
         adult: _isAdultPlayback,
+        meta: meta,
       );
     }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../stream_scraper.dart';
 import '../../../models/stream/stream_model.dart';
@@ -37,19 +38,98 @@ class RiveStreamScraper extends StreamScraper {
     'Accept': 'application/json, text/plain, */*',
   };
 
-  static const _fallbackProviders = [
-    'apex',
-    'pulse',
-    'solstice',
-    'quasar',
-    'primevids',
-    'flowcast',
-    'citadel',
-    'guru',
-    'asiacloud',
+  /// Last-resort provider names, captured from a live `/api/providers`
+  /// response on 2026-12-02 (34 names). Only used when the live list cannot
+  /// be fetched twice; the previous 11-name list was stale - 6 of those names
+  /// no longer exist upstream, so a transport reset produced zero sources
+  /// (v1.3.8 P2).
+  @visibleForTesting
+  static const List<String> fallbackProviders = [
+    'riven',
+    'sevyn',
+    'borea',
+    'mirex',
+    'heron',
+    'hera',
+    'astron',
+    'edgen',
+    'polara',
+    'seaton',
+    'vegaso',
+    'atlan',
+    'triton',
+    'tychon',
+    'hadron',
+    'theon',
+    'oberon',
+    'fortress',
+    'kismet',
+    'rift',
+    'valiant',
+    'sentinel',
+    'mirage',
+    'prometheus',
+    'lumen',
     'horizon',
-    'hindicast',
+    'auris',
+    'pulse',
+    'bellatrix',
+    'primetime',
+    'primevids',
+    'citadel',
+    'apollo',
+    'asiacloud',
   ];
+
+  /// One attempt at the live provider list. Returns null on any failure so
+  /// the caller can retry; the reason is logged instead of swallowed
+  /// (v1.3.8 P2). Null is never confused with "the list is empty".
+  @visibleForTesting
+  static Future<List<String>?> fetchLiveProviders(http.Client client) async {
+    try {
+      final res = await client
+          .get(
+            Uri.parse('$_apiBase/api/providers'),
+            headers: _defaultHeaders,
+          )
+          .timeout(const Duration(seconds: 3));
+      if (res.statusCode != 200) {
+        AppLog.d('[RiveStreamScraper] provider list http=${res.statusCode}');
+        return null;
+      }
+      final data = jsonDecode(res.body);
+      List<String>? names;
+      if (data is Map && data['data'] is List) {
+        names = (data['data'] as List).map((e) => e.toString()).toList();
+      } else if (data is List) {
+        names = data.map((e) => e.toString()).toList();
+      }
+      if (names == null || names.isEmpty) {
+        AppLog.d('[RiveStreamScraper] provider list empty or malformed');
+        return null;
+      }
+      return names;
+    } catch (e) {
+      AppLog.d('[RiveStreamScraper] provider list failed: $e');
+      return null;
+    }
+  }
+
+  /// The live list, retried once, then the captured constants. Kept separate
+  /// from [scrapeStream] so the retry contract is unit-testable without the
+  /// network (v1.3.8 P2).
+  @visibleForTesting
+  static Future<List<String>> discoverProviders(http.Client client) async {
+    final first = await fetchLiveProviders(client);
+    if (first != null) return first;
+    final second = await fetchLiveProviders(client);
+    if (second != null) return second;
+    AppLog.d(
+      '[RiveStreamScraper] live provider list unavailable after retry - '
+      'using ${fallbackProviders.length} captured names',
+    );
+    return fallbackProviders;
+  }
 
   @override
   Stream<StreamSource> scrapeStream({
@@ -85,27 +165,15 @@ class RiveStreamScraper extends StreamScraper {
           '[RiveStreamScraper] Starting concurrent scrape for "$title" (tmdb: $tmdbId, S:${season}E:$episode)',
         );
 
-        // Discover active providers dynamically, fallback if timeout
-        List<String> providers = _fallbackProviders;
+        // Discover active providers dynamically. One retry covers the real
+        // failure mode on this host (an intermittent transport reset), and
+        // only then do the captured constants apply (v1.3.8 P2).
+        final listClient = http.Client();
+        List<String> providers;
         try {
-          final pRes = await http
-              .get(
-                Uri.parse('$_apiBase/api/providers'),
-                headers: _defaultHeaders,
-              )
-              .timeout(const Duration(seconds: 3));
-          if (pRes.statusCode == 200) {
-            final pData = jsonDecode(pRes.body);
-            if (pData is Map && pData['data'] is List) {
-              providers = (pData['data'] as List)
-                  .map((e) => e.toString())
-                  .toList();
-            } else if (pData is List) {
-              providers = pData.map((e) => e.toString()).toList();
-            }
-          }
-        } catch (_) {
-          // Use fallback providers
+          providers = await discoverProviders(listClient);
+        } finally {
+          listClient.close();
         }
 
         final seenUrls = <String>{};

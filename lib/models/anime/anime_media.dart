@@ -64,6 +64,23 @@ class AnimeMedia {
     this.recommendations = const [],
   });
 
+  /// How many episodes this title really has, as far as the metadata says.
+  ///
+  /// 0 means UNKNOWN. Never invent a default: a fabricated 24-episode list
+  /// asked providers for episodes that do not exist (v1.3.8 P9).
+  ///
+  /// A RELEASING show reports `episodes: 0`; `nextAiringEpisode.episode - 1`
+  /// is the number of episodes already aired, which is what the user can
+  /// actually watch today.
+  int get resolvedEpisodeCount {
+    if (totalEpisodes > 0) return totalEpisodes;
+    if (nextAiring != null && nextAiring!.episode > 1) {
+      return nextAiring!.episode - 1;
+    }
+    if (format.toUpperCase() == 'MOVIE') return 1;
+    return 0;
+  }
+
   String get displayTitle {
     if (titleEnglish.isNotEmpty) return titleEnglish;
     if (titleUserPreferred.isNotEmpty) return titleUserPreferred;

@@ -1,4 +1,7 @@
-﻿// TEMPORARY bulk live-probe: yield of every promising HTTP scraper across a
+﻿@Tags(['live'])
+library;
+
+// TEMPORARY bulk live-probe: yield of every promising HTTP scraper across a
 // large content corpus (100+ old, 200+ new titles from Cinemeta â€” no API key).
 // Usage: flutter test test/live_probe_bulk_test.dart --reporter expanded
 // Results append to artifacts/audit/bulk_probe.log (PROBE| and SUMMARY| lines).

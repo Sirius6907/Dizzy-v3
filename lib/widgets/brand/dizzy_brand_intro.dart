@@ -50,17 +50,17 @@ const String _wordmark = 'Dizzy';
 const String _supportLine = 'Never wonder what to watch again.';
 const String _defaultCredit = 'by sirius';
 
-const Duration _kFullDuration = Duration(milliseconds: 3000);
+const Duration _kFullDuration = Duration(milliseconds: 3300);
 const Duration _kReducedDuration = Duration(milliseconds: 700);
 
 /// Elapsed milliseconds of each timeline, kept as doubles so the beat numbers
 /// below read like the sheet they came from.
-const double _kFullMs = 3000.0;
+const double _kFullMs = 3300.0;
 const double _kReducedMs = 700.0;
 
-/// The intro hands off at 2760ms, not 3000ms, so the host can cross-fade the
+/// The intro hands off at 3060ms, not 3300ms, so the host can cross-fade the
 /// last 240ms with the app already built underneath.
-const double _kFinishFullMs = 2760.0;
+const double _kFinishFullMs = 3060.0;
 const double _kFinishReducedMs = 640.0;
 const Duration _kHostFadeDuration = Duration(milliseconds: 240);
 
@@ -138,11 +138,7 @@ double _fullLayerOpacity(double t) {
 /// gate - so a slow first frame can never be mistaken for a hung boot. A tap
 /// anywhere dismisses it, and it never replays for the life of the process.
 class BrandIntroHost extends StatefulWidget {
-  const BrandIntroHost({
-    super.key,
-    required this.child,
-    this.enabled = true,
-  });
+  const BrandIntroHost({super.key, required this.child, this.enabled = true});
 
   final Widget child;
   final bool enabled;
@@ -165,7 +161,7 @@ class _BrandIntroHostState extends State<BrandIntroHost> {
     if (_visible) _playedThisLaunch = true;
   }
 
-  /// The intro reports done at 2760ms; the host owns the last 240ms so the app
+  /// The intro reports done at 3060ms; the host owns the last 240ms so the app
   /// underneath is already mounted and the hand-off is a cross-fade, not a cut.
   void _onIntroFinished() {
     if (!mounted || !_visible || !_introOpaque) return;
@@ -208,16 +204,18 @@ class _BrandIntroHostState extends State<BrandIntroHost> {
 /// A defocused helix of real Dizzy posters racks into focus, the wordmark
 /// resolves out of it, then everything releases into the app.
 ///
-/// Beat sheet (full motion, 3000ms) - one controller drives all of it:
+/// Beat sheet (full motion, 3300ms) - one controller drives all of it.
+/// Fractions are the truth: lengthening the timeline moves every beat with it,
+/// so the painters' literal milliseconds are this length times these numbers.
 ///   0.000-0.040  black beat, hides first-frame jank
 ///   0.040-0.140  poster field fades in
 ///   0.140-0.500  focus pull: sigma 18 -> 0 while the helix decelerates
 ///   0.383-0.500  field dims toward 0.30 as the wordmark arrives
-///   0.467-0.723  five letters clip up from the baseline, 58ms apart
+///   0.467-0.684  five letters clip up from the baseline, 64ms apart
 ///   0.617-0.733  specular band crosses the chrome
 ///   0.700-0.783  support line fades up
 ///   0.760-0.833  "by sirius" fades up
-///   0.920        onFinished(); host cross-fades the remaining 240ms
+///   0.927        onFinished(); host cross-fades the remaining 240ms
 ///
 /// Reduced motion collapses this to a 700ms static card: no rotation, no focus
 /// pull, no stagger, no sweep.
@@ -339,11 +337,13 @@ class _DizzyBrandIntroState extends State<DizzyBrandIntro>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final MediaQueryData? data = MediaQuery.maybeOf(context);
-    _reduced = (data?.disableAnimations ?? false) ||
+    _reduced =
+        (data?.disableAnimations ?? false) ||
         (data?.accessibleNavigation ?? false);
     _lowEnd = PerformanceMode.lowEndDeviceMode.value;
-    _textScaler = (data?.textScaler ?? TextScaler.noScaling)
-        .clamp(maxScaleFactor: 1.3);
+    _textScaler = (data?.textScaler ?? TextScaler.noScaling).clamp(
+      maxScaleFactor: 1.3,
+    );
     _measureWord();
     _layout(data?.size ?? const Size(400, 800));
     _startController();
@@ -381,8 +381,7 @@ class _DizzyBrandIntroState extends State<DizzyBrandIntro>
   /// hand-off beat. A listener - not a setState inside the ticker - so nothing
   /// rebuilds for it.
   void _checkFinish() {
-    final double ms =
-        _controller.value * (_reduced ? _kReducedMs : _kFullMs);
+    final double ms = _controller.value * (_reduced ? _kReducedMs : _kFullMs);
     final double target = _reduced ? _kFinishReducedMs : _kFinishFullMs;
     if (ms >= target - 0.5) _finish();
   }
@@ -651,8 +650,7 @@ class _DizzyBrandIntroState extends State<DizzyBrandIntro>
           _cy + (u - 0.5) * _helixHeight * (0.55 + 0.45 * persp) - crawl;
       final double tw = _tileWBase * persp;
       final double th = tw * 1.5;
-      final double op =
-          (0.34 + 0.38 * ((depth + 1) / 2)) * layerOpacity;
+      final double op = (0.34 + 0.38 * ((depth + 1) / 2)) * layerOpacity;
 
       tiles.add(
         Positioned(
@@ -698,13 +696,17 @@ class _DizzyBrandIntroState extends State<DizzyBrandIntro>
     final double ms = _reduced ? t * _kReducedMs : t * _kFullMs;
 
     final double wordOpacity = _reduced ? _seg(ms, 120, 420) : 1.0;
-    final double supportIn = _reduced ? _seg(ms, 380, 560) : _seg(ms, 2100, 2350);
-    final double creditIn = _reduced ? _seg(ms, 520, 640) : _seg(ms, 2280, 2500);
+    final double supportIn = _reduced
+        ? _seg(ms, 380, 560)
+        : _seg(ms, 2310, 2585);
+    final double creditIn = _reduced
+        ? _seg(ms, 520, 640)
+        : _seg(ms, 2508, 2750);
     final double supportLift = _reduced ? 0.0 : 6.0 * (1 - supportIn);
-    final double sweep = _reduced ? 1.0 : _seg(ms, 1850, 2200);
+    final double sweep = _reduced ? 1.0 : _seg(ms, 2035, 2420);
     // The legibility band arrives with the mark, never before it: at 400ms the
     // poster field is still at full strength and a band would read as a stripe.
-    final double bandIn = _reduced ? _seg(ms, 100, 320) : _seg(ms, 1150, 1460);
+    final double bandIn = _reduced ? _seg(ms, 100, 320) : _seg(ms, 1265, 1606);
 
     _fillReveal(ms);
 
@@ -712,7 +714,7 @@ class _DizzyBrandIntroState extends State<DizzyBrandIntro>
       // Optical centre: trim the bottom so the block sits 2% of height high.
       child: Padding(
         padding: EdgeInsets.only(bottom: _height * 0.04),
-        // 3-second brand card, not content: at 2.0x the wordmark and the credit
+        // 3.3-second brand card, not content: at 2.0x the wordmark and the credit
         // collide and the card becomes unreadable, which is worse for a11y than
         // a clamped card. The app root already clamps to DizzyA11y.kMaxTextScale.
         child: MediaQuery.withClampedTextScaling(
@@ -729,9 +731,7 @@ class _DizzyBrandIntroState extends State<DizzyBrandIntro>
                 // outside the glyphs. Without this the top of "Dizzy" sits in
                 // the fade and tiles read straight through the cap heights.
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: PrismSpace.xl,
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: PrismSpace.xl),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -809,7 +809,7 @@ class _DizzyBrandIntroState extends State<DizzyBrandIntro>
       }
     } else {
       for (int i = 0; i < _reveal.length; i++) {
-        _reveal[i] = _seg(ms, 1400.0 + 58.0 * i, 1820.0 + 58.0 * i);
+        _reveal[i] = _seg(ms, 1540.0 + 64.0 * i, 2002.0 + 64.0 * i);
       }
     }
     _revealKey = ms;

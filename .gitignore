@@ -97,3 +97,6 @@ rust/dizzy_adblock/target/
 
 # Stream verification harness output (posters, frames, reports)
 /tool/verify/out/
+
+# Brave proof artefacts (screenshots, per-source JSON, throwaway profiles)
+/tool/verify/proofs/

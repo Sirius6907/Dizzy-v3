@@ -23,9 +23,13 @@ void main() {
       ),
     );
 
-    final title = tester.widget<Text>(find.text('Your privacy, your call'));
+    // v1.3.8: copy was intentionally rewritten in b9a7c9c3 (one screen, one
+    // tap, all five on). The colour contract asserted below is unchanged.
+    final title = tester.widget<Text>(
+      find.text('One tap to keep Dizzy running'),
+    );
     final body = tester.widget<Text>(
-      find.textContaining('Dizzy works without an account'),
+      find.textContaining('Dizzy is free, has no ads'),
     );
 
     expect(title.style?.color, theme.colorScheme.onSurface);

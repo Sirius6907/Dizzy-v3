@@ -17,7 +17,11 @@ import '../notification/notification_inbox.dart';
 class CloudAuthService {
   static const _keyAnonId = 'cloud_anon_id_v1';
   static const _keyTelemetry = 'consent_telemetry_v1';
-  static const _keyGenrePrefs = 'consent_genre_prefs_v1';
+  static const _keyGenrePrefs = 'consent_genre_prefs_v2';
+
+  /// P7 (v1.3.8): the v1 key held an implicit "off" default. It is read once
+  /// so a user who explicitly switched personalisation off keeps that choice.
+  static const _keyGenrePrefsV1 = 'consent_genre_prefs_v1';
   static const _keyCrash = 'consent_crash_v1';
   static const _keyWatchParty = 'consent_watch_party_v1';
   static const _keyOnboarded = 'cloud_consent_onboarded_v1';
@@ -48,7 +52,12 @@ class CloudAuthService {
     final prefs = await SharedPreferences.getInstance();
     onboarded.value = prefs.getBool(_keyOnboarded) ?? false;
     consentTelemetry.value = prefs.getBool(_keyTelemetry) ?? false;
-    consentGenrePrefs.value = prefs.getBool(_keyGenrePrefs) ?? false;
+    // P7 (v1.3.8): personalisation consent now defaults ON. An explicit v1
+    // opt-out still wins once, then is rewritten under the v2 key.
+    consentGenrePrefs.value =
+        prefs.getBool(_keyGenrePrefs) ??
+        prefs.getBool(_keyGenrePrefsV1) ??
+        true;
     // Defaults ON — Dizzy rule: crash reports reach the admin dashboard
     // with zero setup; the switch in Settings → Privacy turns it off.
     consentCrash.value = prefs.getBool(_keyCrash) ?? true;

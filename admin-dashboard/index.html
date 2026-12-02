@@ -225,6 +225,23 @@
             </div>
           </div>
         </div>
+
+        <!-- P12 (v1.3.8): playback + source health. Reads admin_playback_health();
+             every card renders its own zero-row state. -->
+        <div class="grid2" style="margin-top:18px">
+          <div class="card">
+            <div class="card-h"><div class="card-t"><h3>Playback failures</h3><p class="sub">device_logs.code = playback_failed · last 30 days</p></div></div>
+            <div id="playbackFailures">loading…</div>
+          </div>
+          <div class="card">
+            <div class="card-h"><div class="card-t"><h3>Source outcomes</h3><p class="sub">user_events play rows with meta.ok · last 30 days</p></div></div>
+            <div id="sourceOutcomes">loading…</div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:18px">
+          <div class="card-h"><div class="card-t"><h3>Scraper yield</h3><p class="sub">scraper_reports by kind and reporter · last 7 days</p></div></div>
+          <div id="scraperYield">loading…</div>
+        </div>
       </section>
 
       <!-- ── INSTALLS ── -->

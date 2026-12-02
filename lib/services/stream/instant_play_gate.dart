@@ -40,12 +40,19 @@ class InstantPlayGate {
   /// previous inline cap; kept here so the number has one home.
   static const int defaultMaxSwitches = 3;
 
-  /// True when [source] is a real, playable candidate — it has a URL, or
-  /// an infoHash we can turn into a magnet. Everything else is a listing
-  /// entry, not a video, and must never win the race.
+  /// True when [source] is a real, playable candidate — it has a URL, an
+  /// infoHash we can turn into a magnet, or an embed page the webview can
+  /// open. Everything else is a listing entry, not a video, and must never
+  /// win the race.
+  ///
+  /// v1.3.8 P1: an embed carries its address in [StreamSource.externalUrl],
+  /// never in `url`. Omitting it here rejected the exact source the race had
+  /// just verified, and the player ended with no video and no error.
   static bool isValidCandidate(StreamSource source) =>
       source.magnetUrl != null ||
-      (source.url != null && source.url!.trim().isNotEmpty);
+      (source.url != null && source.url!.trim().isNotEmpty) ||
+      (source.isEmbedSource &&
+          (source.externalUrl ?? '').trim().isNotEmpty);
 
   /// Whether autoplay is on right now. Read live so flipping the setting
   /// mid-resolve takes effect without rebuilding the gate.
@@ -89,6 +96,21 @@ class InstantPlayGate {
   InstantPlayDecision offer(StreamSource source) {
     if (!autoplayEnabled()) return InstantPlayDecision.ignore;
     if (!isValidCandidate(source)) return InstantPlayDecision.ignore;
+    if (_won) return InstantPlayDecision.ignore;
+    _won = true;
+    return InstantPlayDecision.playNow;
+  }
+
+  /// Accept the source the probe race has ALREADY declared the winner.
+  ///
+  /// v1.3.8 P1: the winner future settles once, so a gate rejection after it
+  /// settles can never be recovered by a later source — it is a permanent
+  /// no-op. A verified winner therefore skips the url/magnet check: the race
+  /// only completes for a source whose probe passed, embeds are verified by
+  /// existence (see StreamHealthChecker), and a source with no address at all
+  /// never passes a probe. Autoplay and the single-win rule still apply.
+  InstantPlayDecision offerVerified(StreamSource source) {
+    if (!autoplayEnabled()) return InstantPlayDecision.ignore;
     if (_won) return InstantPlayDecision.ignore;
     _won = true;
     return InstantPlayDecision.playNow;

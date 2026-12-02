@@ -161,14 +161,9 @@ class _AnimeDetailsPageState extends State<AnimeDetailsPage>
     }
   }
 
-  int get _computedTotalEpisodes {
-    if (_anime.totalEpisodes > 0) return _anime.totalEpisodes;
-    if (_anime.nextAiring != null && _anime.nextAiring!.episode > 1) {
-      return _anime.nextAiring!.episode - 1;
-    }
-    if (_anime.format.toUpperCase() == 'MOVIE') return 1;
-    return 24;
-  }
+  /// P9 (v1.3.8): one honest resolver. 0 means the metadata has not announced
+  /// a count yet - this used to return a fabricated 24.
+  int get _computedTotalEpisodes => _anime.resolvedEpisodeCount;
 
   void _updateCastScrollButtons() {
     if (!_castScrollController.hasClients) return;
@@ -237,7 +232,9 @@ class _AnimeDetailsPageState extends State<AnimeDetailsPage>
         anime: _anime,
         episodeNumber: episodeNumber,
         autoPlay: true,
-        totalEpisodes: _computedTotalEpisodes,
+        totalEpisodes: _computedTotalEpisodes > 0
+            ? _computedTotalEpisodes
+            : null,
         // The SUB / DUB toggle on this page is the user's choice:
         // SUB = original Japanese audio with English subtitles,
         // DUB = the English dub. (Hindi dubs are never offered for anime.)
@@ -251,6 +248,7 @@ class _AnimeDetailsPageState extends State<AnimeDetailsPage>
     if (ep == null || ep <= 0) return;
 
     final totalEps = _computedTotalEpisodes;
+    if (totalEps < 1) return;
     final targetEp = ep.clamp(1, totalEps);
     final targetBatch = ((targetEp - 1) / _chunkSize).floor();
 
@@ -1087,7 +1085,8 @@ class _AnimeDetailsPageState extends State<AnimeDetailsPage>
                 _buildSectionHeader('Episodes'),
                 const SizedBox(width: 8),
                 Text(
-                  '($totalEps total)',
+                  // P9: no count announced means no fabricated number.
+                  totalEps > 0 ? '($totalEps total)' : '(not announced yet)',
                   style: TextStyle(color: _Palette.muted, fontSize: 14),
                 ),
               ],

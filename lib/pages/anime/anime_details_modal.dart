@@ -86,20 +86,15 @@ class _AnimeDetailsModalState extends State<AnimeDetailsModal> {
     }
   }
 
-  int get _computedTotalEpisodes {
-    if (_anime.totalEpisodes > 0) return _anime.totalEpisodes;
-    if (_anime.nextAiring != null && _anime.nextAiring!.episode > 1) {
-      return _anime.nextAiring!.episode - 1;
-    }
-    if (_anime.format.toUpperCase() == 'MOVIE') return 1;
-    return 24;
-  }
+  /// P9 (v1.3.8): one honest resolver. 0 means unknown, never a made-up 24.
+  int get _computedTotalEpisodes => _anime.resolvedEpisodeCount;
 
   void _jumpToEpisode(String value) {
     final ep = int.tryParse(value.trim());
     if (ep == null || ep <= 0) return;
 
     final totalEps = _computedTotalEpisodes;
+    if (totalEps < 1) return;
     final targetEp = ep.clamp(1, totalEps);
     final targetBatch = ((targetEp - 1) / _chunkSize).floor();
 
