@@ -44,6 +44,7 @@ class NotificationGate {
     this.quietStartMinute = 22 * 60,
     this.quietEndMinute = 7 * 60,
     this.tone = NotificationTone.playful,
+    this.hidePreview = false,
   });
 
   /// Keys of the kinds the user switched OFF (everything else defaults on).
@@ -53,6 +54,11 @@ class NotificationGate {
   final int quietStartMinute;
   final int quietEndMinute;
   final NotificationTone tone;
+
+  /// When on, the server sends "Open Dizzy to read it." instead of the first
+  /// line of a DM, so a lock screen never shows a private message. Also used
+  /// locally for group messages.
+  final bool hidePreview;
 
   /// Pure: is `at` inside the quiet window? Handles a window that wraps
   /// midnight (22:00 → 07:00) without any date arithmetic.
@@ -92,6 +98,7 @@ class NotificationGate {
     int? quietStartMinute,
     int? quietEndMinute,
     NotificationTone? tone,
+    bool? hidePreview,
   }) {
     return NotificationGate(
       off: off ?? this.off,
@@ -99,6 +106,7 @@ class NotificationGate {
       quietStartMinute: quietStartMinute ?? this.quietStartMinute,
       quietEndMinute: quietEndMinute ?? this.quietEndMinute,
       tone: tone ?? this.tone,
+      hidePreview: hidePreview ?? this.hidePreview,
     );
   }
 
@@ -108,6 +116,7 @@ class NotificationGate {
     'quietStartMinute': quietStartMinute,
     'quietEndMinute': quietEndMinute,
     'tone': tone.wire,
+    'hidePreview': hidePreview,
   };
 
   factory NotificationGate.fromJson(Map<String, dynamic> json) {
@@ -119,6 +128,7 @@ class NotificationGate {
       quietStartMinute: (json['quietStartMinute'] as num?)?.toInt() ?? 22 * 60,
       quietEndMinute: (json['quietEndMinute'] as num?)?.toInt() ?? 7 * 60,
       tone: NotificationTone.fromWire(json['tone']?.toString()),
+      hidePreview: json['hidePreview'] == true,
     );
   }
 

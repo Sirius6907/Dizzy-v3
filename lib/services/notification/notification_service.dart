@@ -188,6 +188,15 @@ class NotificationService {
     unawaited(NotificationSync.pushTone(tone));
   }
 
+  /// Lock-screen privacy. The server needs this one too: it decides whether a
+  /// DM push carries the message text or just "Open Dizzy to read it."
+  static Future<void> setHidePreview(bool hide) async {
+    if (_gate.hidePreview == hide) return;
+    _gate = _gate.copyWith(hidePreview: hide);
+    await _persistGate();
+    unawaited(NotificationSync.pushPreview(hide));
+  }
+
   // ── permission (Android 13+) ─────────────────────────────────────────────
 
   /// Callers show the Easy English rationale first, then await this.

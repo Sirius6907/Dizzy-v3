@@ -14,6 +14,7 @@ class NotificationSync {
 
   static Future<bool> Function(Map<String, dynamic> params)? _sender;
   static Future<bool> Function(String tone)? _toneSender;
+  static Future<bool> Function(bool hide)? _previewSender;
 
   /// RPC argument names and value clamping live here so the server can stay
   /// strict (checks + range constraints) without rejecting a client bug.
@@ -58,6 +59,26 @@ class NotificationSync {
     }
   }
 
+  /// Lock-screen privacy is its own RPC for the same reason as tone: the
+  /// existing sync signature never has to change under deployed clients.
+  static Future<void> pushPreview(bool hide) async {
+    try {
+      final sender = _previewSender ?? _rpcPreview;
+      await sender(hide);
+    } catch (e) {
+      AppLog.d('[NotifySync] preview push failed (soft): $e');
+    }
+  }
+
+  static Future<bool> _rpcPreview(bool hide) async {
+    if (!CloudClient.isReady) return false;
+    final res = await CloudClient.db.rpc(
+      'set_notification_preview',
+      params: {'p_hide': hide},
+    );
+    return res is Map && res['success'] == true;
+  }
+
   static Future<bool> _rpcTone(String tone) async {
     if (!CloudClient.isReady) return false;
     final res = await CloudClient.db.rpc(
@@ -89,8 +110,16 @@ class NotificationSync {
   }
 
   @visibleForTesting
+  static void configurePreviewForTest(
+    Future<bool> Function(bool hide) sender,
+  ) {
+    _previewSender = sender;
+  }
+
+  @visibleForTesting
   static void resetForTest() {
     _sender = null;
     _toneSender = null;
+    _previewSender = null;
   }
 }

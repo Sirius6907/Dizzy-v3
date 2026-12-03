@@ -2,6 +2,28 @@
 
 All notable changes to PlayTorrio V3 will be documented in this file.
 
+## [1.3.9] - 2026-12-03
+
+### Social push that lands on the right screen
+- **A friend-request tap opens Requests, not a chat.** The push carried a
+  `friends_requests` route that the 1.3.8 client ignored; `PushRoute` now has a
+  `friends` target and `FriendsPage` takes an `initialTab` (clamped to 0..2).
+- **Group chats push at all.** `group_messages` had no trigger, so a group
+  message was silent. New `notify_group_message` trigger, `route: group` wins
+  over the sender id so a tap opens the group rather than a DM.
+- **Lock-screen privacy.** A new switch hides message text: the server sends
+  "Open Dizzy to read it." instead of the first 80 characters.
+- **Three switches, not one.** `features.social_push` remains the master; new
+  `social_push_friend_requests`, `social_push_dm` and `social_push_groups` can
+  silence one kind without turning the feature off.
+- **Nobody gets sprayed.** On top of the per-pair cooldowns, one account can
+  send at most 20 friend-request pushes and 60 DM/group pushes per day.
+- **Old builds get no social banner.** `push-send` accepts `min_app_version`;
+  social sends name 1.3.9, so a phone that would open the wrong screen is
+  skipped instead of mis-routed. Social pushes are Android-only.
+- **Tap receipts.** Opening a social banner writes `social_push_open`, so "did
+  the tap work?" is a query rather than a screenshot.
+
 ## [Unreleased]
 
 ### A campaign you can trial, and a deploy that cannot hit the wrong page

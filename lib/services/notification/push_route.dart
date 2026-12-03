@@ -97,6 +97,17 @@ class PushRoute {
     final entity = _trim(entityId, 64);
     final name = _trim(senderName, 80);
     final group = _trim(groupName, 80);
+    // An explicit route wins over the field-priority fallback below. A group
+    // push also carries the sender (so the tap receipt can name them), and
+    // without this the sender uid would open a DM instead of the group.
+    if (r == 'group' && gid.isNotEmpty) {
+      return PushRoute(
+        target: PushTarget.group,
+        threadId: gid,
+        label: group.isEmpty ? name : group,
+        avatar: _trim(avatar, 500),
+      );
+    }
     if (uid.isNotEmpty) {
       return PushRoute(
         target: PushTarget.dm,

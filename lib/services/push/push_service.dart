@@ -528,6 +528,7 @@ class PushService {
     } catch (_) {}
     final route = payload.route;
     if (!route.opens) return;
+    unawaited(_ackSocialOpen(payload, route));
     final nav = navigatorKey.currentState;
     if (nav == null) {
       _pendingTap = payload;
@@ -535,6 +536,43 @@ class PushService {
     }
     await openRoute(route, payload: payload);
   }
+
+  /// Records that a social banner was actually opened, so "did the tap work?"
+  /// is a query (`social_push_open`) instead of a screenshot. Fire-and-forget:
+  /// a missing receipt must never block navigation.
+  static Future<void> _ackSocialOpen(
+    PushPayload payload,
+    PushRoute route,
+  ) async {
+    final kind = switch (route.target) {
+      PushTarget.friends => 'friend_request',
+      PushTarget.dm => 'dm',
+      PushTarget.group => 'group',
+      _ => '',
+    };
+    if (kind.isEmpty) return;
+    try {
+      if (!CloudClient.isReady) return;
+      await CloudClient.db.rpc(
+        'social_push_mark_opened',
+        params: {
+          'p_kind': kind,
+          'p_sender': _uidOrNull(payload.senderUid),
+          'p_entity': route.threadId,
+        },
+      );
+    } catch (e) {
+      AppLog.d('[Push] open receipt failed (soft): $e');
+    }
+  }
+
+  /// The RPC takes a uuid column; anything else (a group id, an empty string)
+  /// would make the whole insert fail, so it goes in as null.
+  static String? _uidOrNull(String raw) =>
+      RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+              .hasMatch(raw)
+          ? raw
+          : null;
 
   /// Opens the screen [route] points at. Every tap funnels through here — a
   /// system tap, a foreground banner tap and a Notification Center row all

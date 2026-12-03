@@ -360,6 +360,10 @@ serve(async (req) => {
     const campaign = text(body?.campaign, 64);
     const latestVersion = text(body?.latest_version, 32);
     const androidOnly = body?.android_only === true;
+    // Social pushes name the first client build that knows their tap route.
+    // Older phones are skipped rather than shown a banner that opens the
+    // wrong screen.
+    const minVersion = text(body?.min_app_version, 32);
     if (isUpdate && !latestVersion) {
       return json({ error: "update_needs_latest_version" }, 400);
     }
@@ -501,9 +505,10 @@ serve(async (req) => {
     } else if (mode !== "broadcast" && mode !== "update") {
       return json({ error: "bad_mode" }, 400);
     }
-    if (isUpdate && androidOnly) {
+    if (androidOnly) {
       // D2: the Windows portable ZIP has no updater, so a "please update" nudge
       // to it is a dead end. Android installs come from the release APK.
+      // Social routing is Android-first for the same reason.
       query = query.eq("platform", "android");
     }
     // A canary is addressed by device row or by account. Filtering in SQL
@@ -538,6 +543,19 @@ serve(async (req) => {
       targets.splice(0, targets.length, ...current);
       console.log(
         `update campaign ${campaign || "(no id)"}: ${current.length}/${before} tokens below v${latestVersion}`,
+      );
+    }
+
+    // A token with no reported version is treated as too old: it predates
+    // version reporting, so it certainly predates the route it is being sent.
+    if (minVersion) {
+      const before = targets.length;
+      const current = targets.filter((t) =>
+        t.from !== "" && compareVersions(t.from, minVersion) >= 0
+      );
+      targets.splice(0, targets.length, ...current);
+      console.log(
+        `min_app_version ${minVersion}: ${current.length}/${before} tokens eligible`,
       );
     }
 

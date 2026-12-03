@@ -217,6 +217,30 @@ class _NotificationCenterSheetState extends State<NotificationCenterSheet> {
                       _gateNotifier.value = NotificationService.gate;
                     },
                   ),
+                SwitchListTile.adaptive(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Hide message text on the lock screen',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyMedium?.copyWith(color: ink),
+                  ),
+                  subtitle: Text(
+                    gate.hidePreview
+                        ? 'Dizzy says “Open Dizzy to read it.”'
+                        : 'Messages show their first line',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelSmall?.copyWith(color: inkSoft),
+                  ),
+                  value: gate.hidePreview,
+                  onChanged: (v) async {
+                    await NotificationService.setHidePreview(v);
+                    _gateNotifier.value = NotificationService.gate;
+                    setState(() {});
+                  },
+                ),
                 const Divider(height: DizzySpace.sm),
                 SwitchListTile.adaptive(
                   dense: true,
