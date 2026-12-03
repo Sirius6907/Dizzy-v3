@@ -12,6 +12,7 @@ import '../../pages/details/details_page.dart';
 import '../../pages/settings/updates_settings_page.dart';
 import '../../pages/settings/watch_party_page.dart';
 import '../../pages/social/direct_message_page.dart';
+import '../../pages/social/friends_page.dart';
 import '../../pages/social/group_chat_page.dart';
 import '../cloud/cloud_client.dart';
 import '../errors/app_log.dart';
@@ -45,6 +46,7 @@ class PushPayload {
     this.groupId = '',
     this.groupName = '',
     this.roomCode = '',
+    this.routeHint = '',
   });
 
   static const int maxTitle = 120;
@@ -69,6 +71,11 @@ class PushPayload {
   final String groupId;
   final String groupName;
   final String roomCode;
+
+  /// Explicit destination hint from the server (`friends_requests`). It must
+  /// outrank [senderUid], because the friend-request trigger sends both: the
+  /// tap belongs in Requests, not in the requester's DM.
+  final String routeHint;
 
   factory PushPayload.fromData(
     Map<String, dynamic>? data, {
@@ -99,12 +106,14 @@ class PushPayload {
       groupId: clean(d['group_id'], 64),
       groupName: clean(d['group_name'], 80),
       roomCode: clean(d['room_code'], 16),
+      routeHint: clean(d['route'], 40),
     );
   }
 
   /// Where a tap on this payload lands. Chat beats title: someone tapping a
   /// message wants the conversation, not the film it mentions.
   PushRoute get route => PushRoute.resolve(
+    route: routeHint,
     senderUid: senderUid,
     senderName: senderName,
     avatar: avatar,
@@ -113,6 +122,9 @@ class PushPayload {
     roomCode: roomCode,
     entityId: entityId,
     poster: poster,
+    // Without this an update-campaign push (`kind=updates`, no sender, no
+    // entity) resolved to `none`, so the tap only foregrounded the app.
+    kind: kind.key,
   );
 
   static String clean(Object? raw, int max) {
@@ -473,6 +485,7 @@ class PushService {
     put('group_id', payload.groupId);
     put('group_name', payload.groupName);
     put('room_code', payload.roomCode);
+    put('route', payload.routeHint);
     return data;
   }
 
@@ -561,6 +574,11 @@ class PushService {
         // and left the person on the home screen with no way forward.
         nav.push(
           MaterialPageRoute(builder: (_) => const UpdatesSettingsPage()),
+        );
+        break;
+      case PushTarget.friends:
+        nav.push(
+          MaterialPageRoute(builder: (_) => const FriendsPage(initialTab: 1)),
         );
         break;
       case PushTarget.title:

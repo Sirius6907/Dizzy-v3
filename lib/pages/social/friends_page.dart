@@ -16,10 +16,13 @@ typedef UserLookup = Future<List<DizzyUserMatch>> Function(String query);
 /// Friends — find by @username, send requests, accept/reject, chat.
 /// Three tabs: Search / Requests (badge) / Friends. Fail-soft, Easy English.
 class FriendsPage extends StatefulWidget {
-  const FriendsPage({super.key, this.lookup});
+  const FriendsPage({super.key, this.lookup, this.initialTab = 0});
 
   /// Override for tests and alternative identity backends.
   final UserLookup? lookup;
+
+  /// 0 Search, 1 Requests, 2 Friends. Push taps open Requests.
+  final int initialTab;
 
   @override
   State<FriendsPage> createState() => _FriendsPageState();
@@ -43,7 +46,12 @@ class _FriendsPageState extends State<FriendsPage>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 3, vsync: this);
+    _tabs = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex:
+          widget.initialTab >= 0 && widget.initialTab < 3 ? widget.initialTab : 0,
+    );
     DizzyFriendService.loadFriendships().then((_) => _resolvePeerNames());
     // Every friendship refresh (realtime event, accept, block …) re-resolves
     // the peer names, so new friends never show the short-id fallback.
@@ -259,6 +267,15 @@ class _FriendsPageState extends State<FriendsPage>
   }
 
   Widget _searchTab() {
+    // Repaint the whole tab on any friendship change, so a request the other
+    // user accepted stops showing "Sent ✓" without a re-search.
+    return ValueListenableBuilder<List<Friendship>>(
+      valueListenable: DizzyFriendService.friendships,
+      builder: (c, _, __) => _searchTabBody(),
+    );
+  }
+
+  Widget _searchTabBody() {
     final palette = AppThemeService.currentPalette.value;
     final isLight = palette.isLight;
     final ink = isLight ? PrismLight.ink : Colors.white;

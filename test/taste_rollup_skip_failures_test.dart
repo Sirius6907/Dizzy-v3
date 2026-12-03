@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// must exist, must sit inside the `weighted` CTE, and must keep legacy rows
 /// (no meta.ok) while dropping explicit failures.
 const _migration =
-    'supabase/migrations/20261202_taste_rollup_skip_failures.sql';
+    'supabase/migrations/20261202000002_taste_rollup_skip_failures.sql';
 
 String _loadSql() {
   final f = File(_migration);

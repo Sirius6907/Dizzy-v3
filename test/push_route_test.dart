@@ -78,6 +78,26 @@ void main() {
       expect(PushRoute.fromData(const {}).target, PushTarget.none);
     });
 
+    test('a friend request opens Friends, not the sender DM', () {
+      final route = PushRoute.fromData({
+        ...chatData(),
+        'route': 'friends_requests',
+      });
+      expect(route.target, PushTarget.friends);
+      expect(route.threadKey, 'friends');
+    });
+
+    test('a DM payload without route still opens the chat', () {
+      final route = PushRoute.fromData(chatData());
+      expect(route.target, PushTarget.dm);
+      expect(route.threadId, 'uid-1');
+    });
+
+    test('the friends route round-trips through data', () {
+      const route = PushRoute(target: PushTarget.friends);
+      expect(PushRoute.fromData(route.toData()).target, PushTarget.friends);
+    });
+
     test('a group with no name falls back to the sender name', () {
       final route = PushRoute.resolve(groupId: 'g-1', senderName: 'Aria');
       expect(route.label, 'Aria');
@@ -205,6 +225,16 @@ void main() {
       expect(p.route.target, PushTarget.dm);
     });
 
+    test('an update campaign push opens the Updates screen', () {
+      final p = PushPayload.fromData({
+        'kind': 'updates',
+        'title': 'Update available',
+        'latest_version': '1.3.9',
+      });
+      expect(p.route.target, PushTarget.update);
+      expect(p.route.threadKey, 'update');
+    });
+
     test('a release payload keeps an empty route', () {
       final p = PushPayload.fromData({
         'kind': 'release',
@@ -228,6 +258,29 @@ void main() {
       expect(rebuilt.route.threadId, original.route.threadId);
       expect(rebuilt.route.label, original.route.label);
       expect(rebuilt.route.avatar, original.route.avatar);
+    });
+
+    test('a friend request opens Friends through the real payload path', () {
+      // Regression: the SQL trigger sends route + sender_uid together. If the
+      // payload layer drops `route`, the sender_uid wins and the tap lands in
+      // the DM instead of Requests.
+      final p = PushPayload.fromData({
+        ...chatData(),
+        'route': 'friends_requests',
+      });
+      expect(p.route.target, PushTarget.friends);
+      expect(p.route.threadKey, 'friends');
+    });
+
+    test('tapDataFor keeps the friends route for banner and inbox taps', () {
+      final original = PushPayload.fromData({
+        ...chatData(),
+        'route': 'friends_requests',
+      });
+      final rebuilt = PushPayload.fromData(
+        PushService.tapDataFor(original).cast<String, dynamic>(),
+      );
+      expect(rebuilt.route.target, PushTarget.friends);
     });
 
     test('tapDataFor adds no social keys for a release push', () {

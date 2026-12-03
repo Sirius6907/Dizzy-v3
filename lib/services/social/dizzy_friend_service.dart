@@ -145,15 +145,17 @@ class DizzyFriendService {
     if (uid == null || uid == userId) return false;
 
     try {
-      // Remove any existing relationship first
+      // Remove any existing relationship of mine first
       await CloudClient.db.from('friendships').delete().eq(
             'requester_id',
             uid,
           ).eq('addressee_id', userId);
+      // Their row toward me goes too, but only when it is not a block — a
+      // block they created is theirs to keep.
       await CloudClient.db.from('friendships').delete().eq(
             'requester_id',
             userId,
-          ).eq('addressee_id', uid);
+          ).eq('addressee_id', uid).neq('status', 'blocked');
 
       await CloudClient.db.from('friendships').upsert({
         'requester_id': uid,
@@ -176,14 +178,11 @@ class DizzyFriendService {
     if (uid == null) return false;
 
     try {
+      // Only my own block row: never touch theirs.
       await CloudClient.db.from('friendships').delete().eq(
             'requester_id',
             uid,
           ).eq('addressee_id', userId).eq('status', 'blocked');
-      await CloudClient.db.from('friendships').delete().eq(
-            'requester_id',
-            userId,
-          ).eq('addressee_id', uid).eq('status', 'blocked');
       refreshAndNotify();
       return true;
     } catch (e) {
@@ -234,13 +233,18 @@ class DizzyFriendService {
     final uid = myUid;
     if (uid == null) return [];
 
-    return friendships.value
-        .where((f) =>
-            f.status == FriendStatus.accepted &&
-            (f.requesterId == uid || f.addresseeId == uid))
-        .map((f) => f.peerId(uid))
-        .toList();
+    return uniqueIds(
+      friendships.value
+          .where((f) =>
+              f.status == FriendStatus.accepted &&
+              (f.requesterId == uid || f.addresseeId == uid))
+          .map((f) => f.peerId(uid)),
+    );
   }
+
+  /// De-duplicates peer ids, preserving order. Legacy data can hold two
+  /// accepted rows for the same pair (one per direction).
+  static List<String> uniqueIds(Iterable<String> ids) => ids.toSet().toList();
 
   /// List all pending incoming requests (others sent to us).
   static List<String> getPendingRequests() {
@@ -261,12 +265,13 @@ class DizzyFriendService {
     final uid = myUid;
     if (uid == null) return [];
 
-    return friendships.value
-        .where((f) =>
-            f.status == FriendStatus.blocked &&
-            (f.requesterId == uid || f.addresseeId == uid))
-        .map((f) => f.peerId(uid))
-        .toList();
+    // Blocks I created. A row addressed to me is their block, not mine.
+    return uniqueIds(
+      friendships.value
+          .where((f) =>
+              f.status == FriendStatus.blocked && f.requesterId == uid)
+          .map((f) => f.peerId(uid)),
+    );
   }
 
   // ── Realtime ─────────────────────────────────────────────────
@@ -300,6 +305,13 @@ class DizzyFriendService {
           event: PostgresChangeEvent.update,
           schema: 'public',
           table: 'friendships',
+          callback: (_) => _refetchSoon(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.delete,
+          schema: 'public',
+          table: 'friendships',
+          // Payload ignored on purpose: a DELETE may only carry the key.
           callback: (_) => _refetchSoon(),
         )
         .subscribe();

@@ -333,8 +333,14 @@ serve(async (req) => {
       return json({ error: "firebase_secret_incomplete" }, 500);
     }
 
+    const cronToken = Deno.env.get("PUSH_CRON_TOKEN") ?? "";
     const auth = req.headers.get("Authorization") ?? "";
-    const isService = svcKey.length > 0 && auth === `Bearer ${svcKey}`;
+    // The database cron path (public.call_edge_function) sends the project's
+    // PUSH_CRON_TOKEN, not the service-role key. Treat it exactly like
+    // service: trusted, no user, no is_admin check.
+    const isCron = cronToken.length > 0 && auth === `Bearer ${cronToken}`;
+    const isService = (svcKey.length > 0 && auth === `Bearer ${svcKey}`) ||
+      isCron;
     let callerId = "";
     if (!isService) {
       const userClient = createClient(url, anon, {
@@ -406,10 +412,20 @@ serve(async (req) => {
       "group_name",
       "room_code",
       "avatar",
+      // v1.4 social routing: "friends_requests" must survive the whitelist.
+      "route",
     ]) {
       const v = text(extra[k], k === "poster" || k === "avatar" ? 500 : 64);
       if (v) data[k] = v;
     }
+
+    const socialLedger = !isUpdate && mode === "users" &&
+        body?.ledger && typeof body.ledger === "object" &&
+        !Array.isArray(body.ledger)
+      ? body.ledger as Record<string, unknown>
+      : null;
+    const socialTarget = text(socialLedger?.target, 120);
+    const socialKind = text(socialLedger?.kind, 64) || "social";
 
     const db = createClient(url, svcKey);
 
@@ -610,6 +626,25 @@ serve(async (req) => {
       });
     }
     if (targets.length === 0) {
+      // A social event with no device token is still a receipt: it is how the
+      // owner sees "the trigger fired, the phone was not reachable".
+      if (socialLedger && body?.dry_run !== true) {
+        const { error: emptyError } = await db.from("admin_push_events").insert({
+          actor_id: callerId || null,
+          event: "send",
+          mode: "social",
+          target: (socialTarget || "social:unknown").slice(0, 120),
+          kind: socialKind,
+          title: (title || "Social push").slice(0, 120),
+          body: (messageBody || socialKind).slice(0, 240),
+          tokens: 0,
+          sent: 0,
+          failed: 0,
+          dry_run: false,
+          error: "no_device_tokens",
+        });
+        if (emptyError) console.error("social ledger:", emptyError.message);
+      }
       return json({ ok: true, tokens: 0, sent: 0, failed: 0, disabled: 0 });
     }
 
@@ -728,6 +763,27 @@ serve(async (req) => {
         .maybeSingle();
       if (claimError) console.error("push ledger claim:", claimError.message);
       ledgerId = claim?.id ? String(claim.id) : null;
+    } else if (socialLedger && body?.dry_run !== true) {
+      const { data: claim, error: claimError } = await db
+        .from("admin_push_events")
+        .insert({
+          actor_id: callerId || null,
+          event: "send",
+          mode: "social",
+          target: (socialTarget || "social:unknown").slice(0, 120),
+          kind: socialKind,
+          title: (title || "Social push").slice(0, 120),
+          body: (messageBody || socialKind).slice(0, 240),
+          tokens: targets.length,
+          sent: 0,
+          failed: 0,
+          dry_run: false,
+          error: "",
+        })
+        .select("id")
+        .maybeSingle();
+      if (claimError) console.error("social ledger claim:", claimError.message);
+      ledgerId = claim?.id ? String(claim.id) : null;
     }
 
     let sent = 0;
@@ -805,6 +861,19 @@ serve(async (req) => {
           ...receipt,
         });
       if (ledgerError) console.error("push ledger:", ledgerError.message);
+    } else if (socialLedger && ledgerId) {
+      const receipt = {
+        body: (messageBody || socialKind).slice(0, 240),
+        tokens: targets.length,
+        sent,
+        failed,
+        error: errors.join(" ").slice(0, 300),
+      };
+      const { error: ledgerError } = await db
+        .from("admin_push_events")
+        .update(receipt)
+        .eq("id", ledgerId);
+      if (ledgerError) console.error("social ledger:", ledgerError.message);
     }
 
     return json({

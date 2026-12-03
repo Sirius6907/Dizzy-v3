@@ -85,22 +85,28 @@ class _DirectMessagePageState extends State<DirectMessagePage> {
   Future<void> _loadHistory() async {
     if (_threadId.isEmpty) return;
     final history = await DizzySocialService.loadThreadMessages(_threadId);
-    if (!mounted || history.isEmpty) return;
-    setState(() {
-      _messages
-        ..clear()
-        ..addAll(history);
-      for (final m in _messages) {
-        _remember(m);
-      }
-    });
+    if (!mounted) return;
+    if (history.isNotEmpty) {
+      setState(() {
+        _messages
+          ..clear()
+          ..addAll(history);
+        for (final m in _messages) {
+          _remember(m);
+        }
+      });
+    }
+    // Subscribe even when the thread is empty: a brand-new conversation must
+    // receive its first message live.
     _subscribe();
     // Reading a thread clears its hub badge through the newest message.
     DateTime? latest;
     for (final m in history) {
       if (latest == null || m.createdAt.isAfter(latest)) latest = m.createdAt;
     }
-    unawaited(SocialHubService.markRead(_threadId, through: latest));
+    if (latest != null) {
+      unawaited(SocialHubService.markRead(_threadId, through: latest));
+    }
   }
 
   /// Live thread updates. Sends and receives now share one source of

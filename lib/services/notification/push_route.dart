@@ -7,7 +7,7 @@ library;
 
 /// The screens a push can open. [none] means "recorded, nothing to open" —
 /// the banner still appears, the tap just closes the shade.
-enum PushTarget { none, title, dm, group, room, update }
+enum PushTarget { none, title, dm, group, room, update, friends }
 
 /// One tap destination.
 ///
@@ -50,6 +50,7 @@ class PushRoute {
     PushTarget.room => 'room:$threadId',
     PushTarget.title => 'title:$threadId',
     PushTarget.update => 'update',
+    PushTarget.friends => 'friends',
     PushTarget.none => '',
   };
 
@@ -60,6 +61,7 @@ class PushRoute {
     PushTarget.room => 'route:room',
     PushTarget.title => 'route:title',
     PushTarget.update => 'route:update',
+    PushTarget.friends => 'route:friends',
     PushTarget.none => 'route:none',
   };
 
@@ -74,6 +76,7 @@ class PushRoute {
   /// all, so tapping one only foregrounded Dizzy. It now opens the Updates
   /// screen, which is the one place that can start the download.
   static PushRoute resolve({
+    Object? route,
     Object? senderUid,
     Object? senderName,
     Object? avatar,
@@ -84,6 +87,10 @@ class PushRoute {
     Object? poster,
     Object? kind,
   }) {
+    final r = _trim(route, 40).toLowerCase();
+    if (r == 'friends_requests') {
+      return const PushRoute(target: PushTarget.friends);
+    }
     final uid = _trim(senderUid, 64);
     final gid = _trim(groupId, 64);
     final code = _trim(roomCode, 16).toUpperCase();
@@ -133,6 +140,7 @@ class PushRoute {
   factory PushRoute.fromData(Map<String, dynamic>? data) {
     final d = data ?? const <String, dynamic>{};
     return PushRoute.resolve(
+      route: d['route'],
       senderUid: d['sender_uid'],
       senderName: d['sender_name'],
       avatar: d['avatar'],
@@ -164,6 +172,8 @@ class PushRoute {
         if (poster.isNotEmpty) out['poster'] = poster;
       case PushTarget.update:
         out['kind'] = 'updates';
+      case PushTarget.friends:
+        out['route'] = 'friends_requests';
       case PushTarget.none:
         break;
     }

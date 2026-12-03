@@ -386,12 +386,13 @@ class DizzySocialService {
     final clientMsgId = const Uuid().v4();
 
     try {
-      // Ensure thread exists
+      // Ensure thread exists. Never rewrite an existing row: the upsert used
+      // to flip the user1/user2 orientation to whoever sent last.
       await CloudClient.db.from('dm_threads').upsert({
         'thread_id': threadId,
         'user1_id': myUid,
         'user2_id': recipientUid,
-      }, onConflict: 'thread_id');
+      }, onConflict: 'thread_id', ignoreDuplicates: true);
 
       // Insert message with client_msg_id idempotency
       await CloudClient.db.from('dm_messages').insert({

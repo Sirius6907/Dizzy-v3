@@ -249,6 +249,23 @@ void main() {
     });
   });
 
+  group('uniqueIds — legacy duplicate rows', () {
+    test('two rows for the same peer collapse to one id', () {
+      expect(DizzyFriendService.uniqueIds(['bob', 'bob']), ['bob']);
+    });
+
+    test('order is preserved and unrelated ids survive', () {
+      expect(
+        DizzyFriendService.uniqueIds(['bob', 'carol', 'bob', 'dave']),
+        ['bob', 'carol', 'dave'],
+      );
+    });
+
+    test('empty input stays empty', () {
+      expect(DizzyFriendService.uniqueIds(const <String>[]), isEmpty);
+    });
+  });
+
   group('Cloud-off guards stay consistent', () {
     test('getStatus returns null when cloud is unavailable', () {
       expect(DizzyFriendService.getStatus('anyone'), isNull);
