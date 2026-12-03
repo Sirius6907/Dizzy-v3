@@ -49,8 +49,7 @@ class _FriendsPageState extends State<FriendsPage>
     _tabs = TabController(
       length: 3,
       vsync: this,
-      initialIndex:
-          widget.initialTab >= 0 && widget.initialTab < 3 ? widget.initialTab : 0,
+      initialIndex: widget.initialTab.clamp(0, 2),
     );
     DizzyFriendService.loadFriendships().then((_) => _resolvePeerNames());
     // Every friendship refresh (realtime event, accept, block …) re-resolves

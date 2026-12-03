@@ -427,6 +427,23 @@ serve(async (req) => {
     const socialTarget = text(socialLedger?.target, 120);
     const socialKind = text(socialLedger?.kind, 64) || "social";
 
+    // One receipt shape for both social paths (claim and no-token), so the
+    // ledger columns cannot drift apart between them.
+    const socialReceipt = (tokens: number, error = "") => ({
+      actor_id: callerId || null,
+      event: "send",
+      mode: "social",
+      target: (socialTarget || "social:unknown").slice(0, 120),
+      kind: socialKind,
+      title: (title || "Social push").slice(0, 120),
+      body: (messageBody || socialKind).slice(0, 240),
+      tokens,
+      sent: 0,
+      failed: 0,
+      dry_run: false,
+      error,
+    });
+
     const db = createClient(url, svcKey);
 
     // v1.4 kill switch. Read on every call, so "stop sending" is a switch in
@@ -629,20 +646,9 @@ serve(async (req) => {
       // A social event with no device token is still a receipt: it is how the
       // owner sees "the trigger fired, the phone was not reachable".
       if (socialLedger && body?.dry_run !== true) {
-        const { error: emptyError } = await db.from("admin_push_events").insert({
-          actor_id: callerId || null,
-          event: "send",
-          mode: "social",
-          target: (socialTarget || "social:unknown").slice(0, 120),
-          kind: socialKind,
-          title: (title || "Social push").slice(0, 120),
-          body: (messageBody || socialKind).slice(0, 240),
-          tokens: 0,
-          sent: 0,
-          failed: 0,
-          dry_run: false,
-          error: "no_device_tokens",
-        });
+        const { error: emptyError } = await db
+          .from("admin_push_events")
+          .insert(socialReceipt(0, "no_device_tokens"));
         if (emptyError) console.error("social ledger:", emptyError.message);
       }
       return json({ ok: true, tokens: 0, sent: 0, failed: 0, disabled: 0 });
@@ -766,20 +772,7 @@ serve(async (req) => {
     } else if (socialLedger && body?.dry_run !== true) {
       const { data: claim, error: claimError } = await db
         .from("admin_push_events")
-        .insert({
-          actor_id: callerId || null,
-          event: "send",
-          mode: "social",
-          target: (socialTarget || "social:unknown").slice(0, 120),
-          kind: socialKind,
-          title: (title || "Social push").slice(0, 120),
-          body: (messageBody || socialKind).slice(0, 240),
-          tokens: targets.length,
-          sent: 0,
-          failed: 0,
-          dry_run: false,
-          error: "",
-        })
+        .insert(socialReceipt(targets.length))
         .select("id")
         .maybeSingle();
       if (claimError) console.error("social ledger claim:", claimError.message);
