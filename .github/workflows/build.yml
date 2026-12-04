@@ -13,6 +13,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild even when the release already has every asset'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -20,10 +25,85 @@ permissions:
 # ═══════════════════════════════════════════════════════════════════════════════
 jobs:
 
+  # --- Gate: is a build actually needed? --------------------------------------
+  # Moving a tag (to ship a docs-only fix, say) used to re-run all twelve builds.
+  # `gh workflow disable` did not stop it: the push still queued a run. So the
+  # decision lives here - one cheap job that reads the release for this tag and
+  # skips every build job when all 12 assets are already published. A partial
+  # release (an upload died halfway) still rebuilds.
+  gate:
+    name: Gate (assets already published?)
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      - name: Do all release assets already exist?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          # Keep in sync with the upload lists below. A wrong name here costs one
+          # wasted rebuild; it can never cause a skipped build that was needed.
+          expected="
+          Dizzy-v3-arm64-v8a.apk
+          Dizzy-v3-armeabi-v7a.apk
+          Dizzy-v3-x86_64.apk
+          Dizzy-v3-Universal.apk
+          Dizzy-v3-legacy-arm64.apk
+          Dizzy-v3-legacy-armeabi.apk
+          Dizzy-v3-legacy-x64.apk
+          Dizzy-v3-legacy-Universal.apk
+          Dizzy-Windows-Setup.exe
+          Dizzy-Windows-x64-Portable.zip
+          Dizzy-Linux-x86_64.AppImage
+          Dizzy-Linux-x86_64.tar.gz
+          "
+
+          decide() {
+            echo "build=$1" >> "$GITHUB_OUTPUT"
+            echo "reason=$2" >> "$GITHUB_OUTPUT"
+            echo "$2" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          if [ "${{ inputs.force }}" = "true" ]; then
+            decide true "Manual dispatch with force=true: building anyway."
+            exit 0
+          fi
+
+          case "${GITHUB_REF}" in
+            refs/tags/*) ;;
+            *)
+              decide true "Not a tag push (${GITHUB_REF}): building."
+              exit 0
+              ;;
+          esac
+
+          tag="${GITHUB_REF_NAME}"
+          if ! assets="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.assets[].name' 2>/dev/null)"; then
+            decide true "No readable release for ${tag}: building."
+            exit 0
+          fi
+
+          missing=""
+          for name in $expected; do
+            printf '%s\n' "$assets" | grep -qxF "$name" || missing="$missing $name"
+          done
+
+          if [ -z "$missing" ]; then
+            decide false "Release ${tag} already has all 12 assets: build skipped. Use workflow_dispatch with force=true to rebuild."
+          else
+            decide true "Release ${tag} is missing:${missing} - building."
+          fi
+
+
   # ─── Windows Build ────────────────────────────────────────────────────────
   windows:
     name: Windows (Installer & Portable)
     runs-on: windows-latest
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -142,6 +222,8 @@ jobs:
   android:
     name: Android (Split APKs & Universal)
     runs-on: ubuntu-latest
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -394,6 +476,8 @@ jobs:
   linux-x64:
     name: Linux x64 (AppImage & Tar)
     runs-on: ubuntu-latest
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -497,8 +581,8 @@ jobs:
   # ─── Create / Publish GitHub Release ─────────────────────────────────────
   release:
     name: Publish GitHub Release
-    needs: [windows, android, linux-x64]
-    if: always() && startsWith(github.ref, 'refs/tags/v')
+    needs: [gate, windows, android, linux-x64]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.gate.outputs.build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
