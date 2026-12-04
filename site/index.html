@@ -5,16 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dizzy: movies, music, manga and live TV in one app</title>
 <meta name="description" content="Dizzy plays films, series, music, manga, anime, audiobooks and live TV, and keeps watch parties in sync. Free, open source, Android and PC, no account needed.">
-<meta name="theme-color" content="#08090c">
+<meta name="theme-color" content="#06060a">
 <meta name="color-scheme" content="dark">
 <link rel="canonical" href="https://dizzy-by-sirius.netlify.app/">
-<link rel="icon" type="image/png" sizes="64x64" href="./assets/img/favicon.png?v=3">
-<link rel="apple-touch-icon" sizes="180x180" href="./assets/img/apple-touch-icon.png?v=3">
+<link rel="icon" type="image/png" sizes="64x64" href="./assets/img/favicon.png?v=4">
+<link rel="apple-touch-icon" sizes="180x180" href="./assets/img/apple-touch-icon.png?v=4">
 <link rel="manifest" href="./site.webmanifest">
 <link rel="preload" href="./assets/img/shots/home.webp" as="image" fetchpriority="high">
+<link rel="preload" href="./assets/fonts/bricolage-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="./assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="./assets/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./assets/css/main.css?v=1.3.7">
+<link rel="preload" href="./assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./assets/css/main.css?v=1.6.0">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Dizzy">
 <meta property="og:title" content="Dizzy: movies, music, manga and live TV in one app">
@@ -27,7 +28,7 @@
 <meta name="twitter:title" content="Dizzy: films, music, manga and live TV in one app">
 <meta name="twitter:description" content="Films, music, manga, audiobooks and live TV in one app, with watch parties.">
 <meta name="twitter:image" content="https://dizzy-by-sirius.netlify.app/assets/img/og.jpg">
-<script>document.documentElement.className += ' js';setTimeout(function(){if(document.querySelector('.reveal.in'))return;var n=document.querySelectorAll('.reveal');for(var i=0;i<n.length;i++)n[i].className+=' in';},2500);</script>
+<script>document.documentElement.className += ' js';setTimeout(function(){document.documentElement.className += ' ready';var n=document.querySelectorAll('.reveal');for(var i=0;i<n.length;i++)n[i].className+=' in';},2500);</script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -65,11 +66,13 @@
 <a class="skip" href="#download">Skip to download</a>
 
 <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+<div class="aurora" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i></div>
+<div class="grain" aria-hidden="true"></div>
 
 <header class="nav" id="nav">
   <div class="wrap nav-in">
     <a class="brand" href="#top" aria-label="Dizzy home">
-      <img class="brand-mark" src="./assets/img/favicon.png?v=3" alt="" width="28" height="28">
+      <img class="brand-mark" src="./assets/img/favicon.png?v=4" alt="" width="30" height="30">
       <span class="brand-name">Dizzy</span>
     </a>
     <nav class="nav-links" aria-label="Sections">
@@ -106,16 +109,15 @@
 
   <!-- ═══ HERO ═══ -->
   <section class="hero">
-    <div class="hero-glow" aria-hidden="true"></div>
-    <div class="wrap hero-grid">
+    <div class="wrap hero-in">
       <div class="hero-copy">
-        <p class="eyebrow reveal"><span class="dot-live" aria-hidden="true"></span><b data-ver>latest</b><span class="sep">·</span>one app<span class="sep">·</span>free &amp; open</p>
+        <p class="tag"><span class="beat" aria-hidden="true"></span><b data-ver>latest</b><span class="sep">·</span>free &amp; open source</p>
         <h1>
-          <span class="line">Six libraries.</span>
-          <span class="line"><span class="grad">One app.</span></span>
+          <span class="mask"><span>Six libraries.</span></span>
+          <span class="mask"><span>One <em>ridiculously</em> good app.</span></span>
         </h1>
-        <p class="sub reveal">Films and series, music, manga, anime, audiobooks and live TV. One home screen and one player for all of it, and an account only if you want friends and sync. Live TV puts a running cricket match first. <b>Watch Party</b> keeps everyone within a second of each other.</p>
-        <div class="cta-row reveal">
+        <p class="lede-hero">Films, series, music, manga, anime and audiobooks in one player, with live TV and watch parties that stay in sync. <b>No ads, no tiers, no account needed.</b></p>
+        <div class="cta-row">
           <a class="btn btn-red btn-lg magnetic" href="https://github.com/Sirius6907/Dizzy-v3/releases/latest" rel="noopener">
             <svg class="btn-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
             <span data-dl-label>Download the latest release</span>
@@ -124,127 +126,143 @@
         </div>
       </div>
 
-      <div class="hero-stage">
-        <figure class="phone">
-          <div class="phone-bar" aria-hidden="true"><i></i></div>
-          <img src="./assets/img/shots/home.webp" width="760" height="1594" fetchpriority="high" decoding="async"
-               alt="Dizzy home screen in dark Prism theme: a Ramayana: Rise of a Legend spotlight, Explore and Details buttons, a New &amp; Trending row and the dock with Home, Manga, Books, Audiobooks and Music">
-        </figure>
-        <div class="chip chip-sync" aria-hidden="true"><span class="dot"></span>Room in sync · <b>3 friends</b></div>
+      <div class="stage">
+        <div class="stack" id="stack">
+          <figure class="dev dev-side s1">
+            <img src="./assets/img/shots/music-player.webp" width="760" height="1594" loading="lazy" decoding="async" alt="Now playing: Save Your Tears with a waveform seek bar and transport controls">
+          </figure>
+          <figure class="dev dev-side s2">
+            <img src="./assets/img/shots/social.webp" width="760" height="1592" loading="lazy" decoding="async" alt="Social Hub with Listen Together, start a jam room and join with a code">
+          </figure>
+          <figure class="dev dev-main">
+            <div class="dev-bar" aria-hidden="true"></div>
+            <img src="./assets/img/shots/home.webp" width="760" height="1594" fetchpriority="high" decoding="async"
+                 alt="Dizzy home screen in the dark Prism theme: a Ramayana spotlight, Explore and Details buttons, a New and Trending row and the dock with Home, Manga, Books, Audiobooks and Music">
+          </figure>
+        </div>
+        <div class="chip chip-sync" aria-hidden="true"><span class="dot"></span>Room K7M2QP · <b>3 in sync</b></div>
         <div class="chip chip-live" aria-hidden="true"><span class="dot"></span>Live TV · <b>cricket pinned</b></div>
       </div>
     </div>
 
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker-track">
+        <div class="ticker-run">
+          <span>Movies</span><i></i><span>Series</span><i></i><span>Music</span><i></i><span>Manga</span><i></i>
+          <span>Anime</span><i></i><span>Audiobooks</span><i></i><span>Live TV</span><i></i><span>Watch Party</span><i></i><span>Friends</span><i></i>
+        </div>
+        <div class="ticker-run">
+          <span>Movies</span><i></i><span>Series</span><i></i><span>Music</span><i></i><span>Manga</span><i></i>
+          <span>Anime</span><i></i><span>Audiobooks</span><i></i><span>Live TV</span><i></i><span>Watch Party</span><i></i><span>Friends</span><i></i>
+        </div>
+      </div>
+    </div>
+
     <div class="wrap">
-      <div class="hero-spec">
+      <div class="spec">
         <div class="spec-in">
           <div class="spec-cell"><b>6</b><span>libraries in one shell</span></div>
           <div class="spec-cell"><b>0</b><span>ads, tiers or locked features</span></div>
           <div class="spec-cell"><b>20</b><span>people in a watch room</span></div>
           <div class="spec-cell"><b>3</b><span>platforms, one codebase</span></div>
         </div>
-        <div class="spec-foot">
-          <ul class="coverage" aria-label="Everything Dizzy covers">
-            <li>Movies</li><li>Series</li><li>Music</li><li>Manga</li><li>Anime</li><li>Audiobooks</li><li>Live TV</li><li>Friends</li>
-          </ul>
-          <span>Android, Windows, Linux. CI-built, signed.</span>
-        </div>
       </div>
     </div>
   </section>
 
-  <!-- ═══ FEATURES ═══ -->
-  <section class="section" id="features">
+  <!-- ═══ SHOWCASE: sticky devices, stepping copy ═══ -->
+  <section class="section showcase" id="features">
     <div class="wrap">
-      <div class="section-head">
-        <p class="kicker reveal">One app</p>
-        <h2 class="reveal">What's in the app.</h2>
-        <p class="lede reveal">A series, a song, a chapter or a match all start in the same place, with the same player and the same account.</p>
+      <div class="sh-grid">
+        <div class="sh-head section-head">
+            <p class="kicker">One app, six libraries</p>
+            <h2>A series, a song, a chapter or a match all start in the <em>same place</em>.</h2>
+            <p class="lede">Same player, same account, same download list. Switch libraries without switching apps.</p>
+        </div>
+
+        <div class="sh-copy">
+          <ol class="sh-steps">
+            <li class="sh-step" data-shot="music-player.webp">
+              <span class="sh-idx"><b>01</b> Music</span>
+              <h3>Music that already knows your taste</h3>
+              <p>Five tabs, a real queue, lyrics, an equaliser and a sleep timer. Indian releases take the front rows, and search won't hand you a near-miss song as if it were the one you wanted.</p>
+              <ul class="sh-tags"><li>Queue</li><li>Lyrics</li><li>Equaliser</li><li>Offline albums</li></ul>
+            </li>
+
+            <li class="sh-step" data-shot="manga-reader.webp">
+              <span class="sh-idx"><b>02</b> Manga &amp; anime</span>
+              <h3>Manga and anime on the same shelf</h3>
+              <p>Read sideways or scroll vertically, pinch to zoom, and your place is kept per title. Anime brings trending and airing rows, ratings and a next-episode button.</p>
+              <ul class="sh-tags"><li>Vertical reader</li><li>Per-title progress</li><li>Trending</li><li>Airing now</li></ul>
+            </li>
+
+            <li class="sh-step" data-shot="audiobook.webp">
+              <span class="sh-idx"><b>03</b> Audiobooks</span>
+              <h3>Audiobooks, including your own</h3>
+              <p>Chapter playback, speed control and a sleep timer. Bring your own MP3 or M4B, or run an EPUB through the audio studio and listen to it on the way home.</p>
+              <ul class="sh-tags"><li>Chapters</li><li>0.5x to 3x</li><li>Sleep timer</li><li>EPUB to audio</li></ul>
+            </li>
+
+            <li class="sh-step" data-shot="home.webp">
+              <span class="sh-idx"><b>04</b> Movies &amp; series</span>
+              <h3>Films that resolve to the right one</h3>
+              <p>New and trending rows, latest releases by language, and resume points that follow you between devices. HLS, plain files, torrents and debrid all play in the same player.</p>
+              <ul class="sh-tags"><li>New &amp; trending</li><li>By language</li><li>Resume anywhere</li><li>Debrid</li></ul>
+            </li>
+          </ol>
+        </div>
+
+        <div class="sh-stage" aria-hidden="true">
+          <div class="sh-glow" aria-hidden="true"></div>
+          <div class="sh-phones">
+            <figure class="sh-phone on"><img src="./assets/img/shots/music-player.webp" width="760" height="1594" loading="lazy" decoding="async" alt="Music player with a waveform seek bar"></figure>
+            <figure class="sh-phone"><img src="./assets/img/shots/manga-reader.webp" width="760" height="1592" loading="lazy" decoding="async" alt="Manga reader showing a full page with chapter progress"></figure>
+            <figure class="sh-phone"><img src="./assets/img/shots/audiobook.webp" width="760" height="1594" loading="lazy" decoding="async" alt="Audiobook Hub with the AI Audiobook Studio and featured titles"></figure>
+            <figure class="sh-phone"><img src="./assets/img/shots/home.webp" width="760" height="1594" loading="lazy" decoding="async" alt="Home with a spotlight title and a New and Trending row"></figure>
+          </div>
+        </div>
       </div>
 
-      <div class="bento">
-        <article class="card card-flag span7 reveal" data-rev="left">
-          <div class="flag-copy">
-            <span class="pill">Flagship</span>
-            <h3>Watch Party</h3>
-            <p>Start a room, share the six-character Room ID. Play, pause and seek stay locked for everyone in it, and drift fixes itself in about a second and a half. Chat and voice run alongside; the video comes from each person's own device.</p>
-          </div>
-          <div class="sync-stage" aria-hidden="true">
-            <span class="sync-phone"><i></i><i></i><i></i></span>
-            <span class="sync-mid">
-              <span class="sync-wave"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-              <span class="sync-line"></span>
-              <span class="sync-lab">1.5 s auto-fix</span>
-            </span>
-            <span class="sync-phone"><i></i><i></i><i></i></span>
-          </div>
-        </article>
-
-        <article class="card card-media span5 reveal" data-rev="right">
-          <div class="card-copy">
-            <h3>Music</h3>
-            <p>Five tabs: Home, Browse, Library, Radio, Search. Queue, lyrics, equaliser, sleep timer, offline albums. Indian releases get the front rows, and search won't hand you a near-miss song as if it were the one you wanted.</p>
-          </div>
-          <div class="card-shot">
-            <img src="./assets/img/shots/music.webp" alt="Music home: chart hit banner, mood chips and Made For You mixes" width="760" height="1596" loading="lazy" decoding="async">
-          </div>
-        </article>
-
-        <article class="card card-media span5 reveal">
-          <div class="card-copy">
-            <h3>Manga &amp; anime</h3>
-            <p>Read horizontally or vertically, pinch to zoom, and your place is kept per title. Anime has trending and airing rows, ratings, and a next-episode button.</p>
-          </div>
-          <div class="card-shot">
-            <img src="./assets/img/shots/manga.webp" alt="Discover Manga grid with One Piece, Blue Lock, Overgeared and Black Clover" width="760" height="1590" loading="lazy" decoding="async">
-          </div>
-        </article>
-
-        <div class="feat-list span7 reveal">
-          <div class="feat">
-            <h3>Live TV, cricket first</h3>
-            <p>A match in progress jumps to the front of the row with a LIVE badge, above an EPG guide and category lists. Changing channel doesn't queue half-started streams.</p>
-          </div>
-          <div class="feat">
-            <h3>Movies &amp; series</h3>
-            <p>New and trending rows, latest releases by language, resume points that follow you between devices. HLS, plain files, torrents and debrid play in the same player.</p>
-          </div>
-          <div class="feat">
-            <h3>Audiobooks</h3>
-            <p>Chapter playback, speed control and a sleep timer. Bring your own MP3 or M4B, or run an EPUB through the audio studio.</p>
-          </div>
-          <div class="feat">
-            <h3>Friends &amp; DMs</h3>
-            <p>Requests update the moment they're accepted, threads load their real history, and a friend's invite puts you in their room.</p>
-          </div>
-          <div class="feat">
-            <h3>Offline that behaves</h3>
-            <p>Downloads resume where they stopped, pause when the connection drops, and sit in one list with a storage gauge.</p>
-          </div>
+      <div class="feat-list">
+        <div class="feat reveal">
+          <h3>Live TV, cricket first</h3>
+          <p>A match in progress jumps to the front of the row with a LIVE badge, above an EPG guide and category lists. Changing channel doesn't queue half-started streams.</p>
+        </div>
+        <div class="feat reveal">
+          <h3>Friends &amp; DMs</h3>
+          <p>Requests update the moment they're accepted, threads load their real history, and a friend's invite drops you straight into their room.</p>
+        </div>
+        <div class="feat reveal">
+          <h3>Offline that behaves</h3>
+          <p>Downloads resume where they stopped, pause when the connection drops, and sit in one list with a storage gauge.</p>
+        </div>
+        <div class="feat reveal">
+          <h3>Sources you can see into</h3>
+          <p>Sources are still ranked, but every point in a score has a name now: addon history, debrid, instant play, past failures.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ═══ WATCH PARTY / SOCIAL PROOF ═══ -->
+  <!-- ═══ WATCH PARTY ═══ -->
   <section class="section party" id="party">
     <div class="wrap party-grid">
       <div class="party-copy reveal" data-rev="left">
         <p class="kicker">Watch together</p>
-        <h2>No more “ok, press play… 3, 2, 1”.</h2>
-        <p class="lede">One person hosts, everyone else follows: pause, seek and next episode included. Private rooms take a six-digit pass. A room caps at 20 people.</p>
+        <h2>No more “ok, press play… <em>3, 2, 1</em>”.</h2>
+        <p class="lede">One person hosts, everyone else follows: pause, seek and next episode included. Private rooms take a six-digit pass, and a room caps at 20 people.</p>
         <ul class="party-facts">
           <li><b>1.5 s</b><span>of drift before it re-syncs you</span></li>
           <li><b>20</b><span>people per room</span></li>
           <li><b>Voice + chat</b><span>you join muted, unmute to talk</span></li>
-          <li><b>Listen Together</b><span>the same thing for a music queue</span></li>
+          <li><b>Listen Together</b><span>the same thing, for a music queue</span></li>
         </ul>
         <p class="party-next">Group chats and shared watch lists are next.</p>
       </div>
 
-      <div class="party-card reveal" data-rev="right" aria-label="Watch Party room example">
+      <div class="room reveal" data-rev="right" aria-label="Watch Party room example">
         <div class="room-top">
-          <span class="room-live"><i></i>LIVE</span>
+          <span class="room-live"><i></i>Live</span>
           <span class="room-title">Watch Party</span>
         </div>
         <div class="room-id">
@@ -256,9 +274,9 @@
           <span class="room-meta">3 watching · 0.4 s apart</span>
         </div>
         <div class="room-bar" aria-hidden="true"><i></i></div>
-        <ul class="room-log">
+        <ul class="room-log" id="roomLog">
           <li><span class="who">@sirius</span> paused at 00:41:12</li>
-          <li><span class="who">@meera</span> everyone followed</li>
+          <li><span class="who">@meera</span> everyone followed<span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span></li>
           <li><span class="who">@arjun</span> this episode is unfair</li>
         </ul>
       </div>
@@ -270,7 +288,7 @@
     <div class="wrap player-grid">
       <div class="player-copy reveal" data-rev="left">
         <p class="kicker">One player</p>
-        <h2>Video and audio share one player.</h2>
+        <h2>Video and audio share the <em>same</em> player.</h2>
         <p class="lede">HLS, DASH, MP4, MKV, torrents and debrid links all go through it. Subtitles, quality and the next episode sit on the same screen, whichever one you're in.</p>
         <ul class="fmt" aria-label="Formats and sources">
           <li>HLS</li><li>DASH</li><li>MP4 · MKV</li><li>Torrents</li><li>Debrid</li><li>External subtitles</li>
@@ -282,17 +300,16 @@
         </div>
       </div>
       <div class="player-stage reveal" data-rev="right">
-        <figure class="phone phone-sm phone-main">
-          <div class="phone-bar" aria-hidden="true"><i></i></div>
+        <figure class="dev phone-sm phone-main">
+          <div class="dev-bar" aria-hidden="true"></div>
           <img src="./assets/img/shots/music-album.webp" width="760" height="1590" loading="lazy" decoding="async"
-               alt="Now playing screen showing the Loco album art, a waveform seek bar, transport controls and an up-next queue">
+               alt="Now playing screen showing the Loco album art, a waveform seek bar, transport controls and a 40-song queue">
         </figure>
-        <figure class="phone phone-sm phone-eq">
-          <div class="phone-bar" aria-hidden="true"><i></i></div>
+        <figure class="dev phone-sm phone-eq">
+          <div class="dev-bar" aria-hidden="true"></div>
           <img src="./assets/img/shots/music-eq.webp" width="760" height="1585" loading="lazy" decoding="async"
-               alt="Equalizer sheet with presets, Bass Boost and 3D Spatializer toggles, and five adjustable frequency bands">
+               alt="Equalizer sheet with presets, Bass Boost and 3D Spatializer toggles and five adjustable bands">
         </figure>
-        <div class="chip chip-auto" aria-hidden="true"><span class="dot"></span> HQ Audio</div>
       </div>
     </div>
   </section>
@@ -302,15 +319,15 @@
     <div class="wrap">
       <div class="section-head">
         <p class="kicker reveal">Release notes</p>
-        <h2 class="reveal">What's in <span data-ver>latest</span>.</h2>
+        <h2 class="reveal">What's in <em data-ver>latest</em>.</h2>
         <p class="lede reveal">Three things from the last release.</p>
       </div>
       <div class="news">
         <article class="news-card news-lead reveal">
           <div class="news-body">
-            <span class="news-tag">Friends &amp; DMs</span>
-            <h3>Chat works both ways now</h3>
-            <p>An accepted request turns into a Chat button straight away, threads load from the server, and your own messages finally appear on your side.</p>
+            <span class="news-tag">Social</span>
+            <h3>Friend requests actually reach you</h3>
+            <p>A social notification now opens the Friends tab it belongs to instead of the home feed, and a tap is recorded so the badge clears. Hide-preview keeps the name off the lock screen.</p>
           </div>
           <div class="news-shot">
             <img src="./assets/img/shots/social.webp" alt="Social Hub sheet with Listen Together, Start a jam room and join with code" width="760" height="1592" loading="lazy" decoding="async">
@@ -318,14 +335,14 @@
         </article>
         <div class="news-side reveal">
           <article class="news-item">
-            <span class="news-tag">Resolve</span>
-            <h3>Same-name films stopped slipping through</h3>
-            <p>The resolver checks year and language, so a Spanish “Game Over” can't answer a 2026 Odia request. Most regional titles didn't resolve at all before this.</p>
+            <span class="news-tag">Notifications</span>
+            <h3>Switches per kind, not one big one</h3>
+            <p>Requests, messages, party invites and group activity each have their own switch, so turning off chatter doesn't cost you an invite.</p>
           </article>
           <article class="news-item">
-            <span class="news-tag">Sources</span>
-            <h3>You can see why a source won</h3>
-            <p>Sources are still ranked, but every point in a score has a name now: addon history, debrid, instant play, past failures.</p>
+            <span class="news-tag">Limits</span>
+            <h3>Fewer, quieter sends</h3>
+            <p>Per-day caps on social pushes: 20 for a person, 60 for a room. A noisy group can no longer flood your phone overnight.</p>
           </article>
         </div>
       </div>
@@ -338,7 +355,7 @@
     <div class="wrap">
       <div class="section-head">
         <p class="kicker reveal">Install</p>
-        <h2 class="reveal">Two minutes, one file.</h2>
+        <h2 class="reveal">Two minutes, <em>one file</em>.</h2>
       </div>
       <ol class="steps reveal" data-steps>
         <span class="steps-track" aria-hidden="true"><i></i></span>
@@ -355,7 +372,7 @@
       <div class="section-head rail-head">
         <div>
           <p class="kicker reveal">Screenshots</p>
-          <h2 class="reveal">All 20 screens, from the app.</h2>
+          <h2 class="reveal">All 20 screens, <em>from the app</em>.</h2>
         </div>
         <div class="rail-ctrl reveal" data-rev="right">
           <button class="rail-btn" id="railPrev" aria-label="Previous screenshots">
@@ -370,7 +387,7 @@
     <div class="rail-wrap reveal">
       <div class="rail" id="rail" role="list" aria-label="App screenshots, drag to browse">
         <figure class="shot" role="listitem"><img src="./assets/img/shots/intro.webp" alt="Dizzy welcome screen on first launch" width="760" height="1515" loading="lazy" decoding="async"><figcaption>Welcome</figcaption></figure>
-        <figure class="shot" role="listitem"><img src="./assets/img/shots/home.webp" alt="Home: spotlight title with Explore and Details, then New &amp; Trending" width="760" height="1594" loading="lazy" decoding="async"><figcaption>Home</figcaption></figure>
+        <figure class="shot" role="listitem"><img src="./assets/img/shots/home.webp" alt="Home: spotlight title with Explore and Details, then New and Trending" width="760" height="1594" loading="lazy" decoding="async"><figcaption>Home</figcaption></figure>
         <figure class="shot" role="listitem"><img src="./assets/img/shots/music.webp" alt="Music home: chart hit banner, mood chips and Made For You mixes" width="760" height="1596" loading="lazy" decoding="async"><figcaption>Music</figcaption></figure>
         <figure class="shot" role="listitem"><img src="./assets/img/shots/music-albums.webp" alt="Music browse with a Your Artists row, albums for your taste and curated charts" width="760" height="1592" loading="lazy" decoding="async"><figcaption>Artists &amp; albums</figcaption></figure>
         <figure class="shot" role="listitem"><img src="./assets/img/shots/music-player.webp" alt="Full-screen music player with cover art, a waveform seek bar and controls" width="760" height="1594" loading="lazy" decoding="async"><figcaption>Player</figcaption></figure>
@@ -388,7 +405,7 @@
         <figure class="shot" role="listitem"><img src="./assets/img/shots/watch-party.webp" alt="Watch Party screen with create a room, join a room and live public rooms" width="760" height="1587" loading="lazy" decoding="async"><figcaption>Watch Party</figcaption></figure>
         <figure class="shot" role="listitem"><img src="./assets/img/shots/social.webp" alt="Social Hub sheet with Listen Together, Start a jam room and join with code" width="760" height="1592" loading="lazy" decoding="async"><figcaption>Social Hub</figcaption></figure>
         <figure class="shot" role="listitem"><img src="./assets/img/shots/downloads.webp" alt="Downloads screen with Dizzy Storage usage, Active, Video and Music tabs and an empty state" width="760" height="1588" loading="lazy" decoding="async"><figcaption>Downloads</figcaption></figure>
-        <figure class="shot" role="listitem"><img src="./assets/img/shots/settings.webp" alt="Settings with My Dizzy Wrap, Privacy &amp; Account, Profiles and Social Hub entries" width="760" height="1592" loading="lazy" decoding="async"><figcaption>Settings</figcaption></figure>
+        <figure class="shot" role="listitem"><img src="./assets/img/shots/settings.webp" alt="Settings with My Dizzy Wrap, Privacy and Account, Profiles and Social Hub entries" width="760" height="1592" loading="lazy" decoding="async"><figcaption>Settings</figcaption></figure>
       </div>
     </div>
     <p class="rail-hint">Drag it, or tap a shot to enlarge</p>
@@ -411,7 +428,7 @@
     <div class="wrap oss">
       <div class="reveal" data-rev="left">
         <p class="kicker">Built in the open</p>
-        <h2>Read the code. Build it. Fork it.</h2>
+        <h2>Read the code. Build it. <em>Fork it.</em></h2>
         <p class="lede">Every release is built by GitHub Actions from the public repo, so the file you download is the file we published. No telemetry, no bundled analytics.</p>
         <div class="oss-facts">
           <span class="fact" data-gh-fact hidden>
@@ -438,7 +455,7 @@
     <div class="wrap">
       <div class="section-head">
         <p class="kicker reveal">Download</p>
-        <h2 class="reveal">Get Dizzy <span class="grad" data-ver>latest</span></h2>
+        <h2 class="reveal">Get Dizzy <em data-ver>latest</em></h2>
         <p class="dl-meta reveal">Released <b data-rel-date>recently</b> · <b data-total-dl>0</b> downloads · your file is already selected</p>
       </div>
 
@@ -493,7 +510,7 @@
     <div class="wrap narrow">
       <div class="section-head">
         <p class="kicker reveal">FAQ</p>
-        <h2 class="reveal">Install, update, and the rest.</h2>
+        <h2 class="reveal">Install, update, <em>and the rest</em>.</h2>
       </div>
       <div class="faq">
         <details class="qa reveal" open>
@@ -541,7 +558,7 @@
     <div class="wrap">
       <div class="cta-band reveal" data-rev="zoom">
         <p class="kicker kicker-center">Two minutes from now</p>
-        <h2>Install it once, then stop switching apps.</h2>
+        <h2>Install it once, then stop <em>switching apps</em>.</h2>
         <p>Send the Room ID to whoever you're watching with, then press play. That's all of it.</p>
         <div class="cta-row">
           <a class="btn btn-red btn-lg magnetic" href="https://github.com/Sirius6907/Dizzy-v3/releases/latest" rel="noopener">
@@ -560,7 +577,7 @@
   <div class="wrap">
     <div class="foot-in">
       <div>
-        <a class="brand" href="#top"><img class="brand-mark" src="./assets/img/favicon.png?v=3" alt="" width="24" height="24"><span class="brand-name">Dizzy</span></a>
+        <a class="brand" href="#top"><img class="brand-mark" src="./assets/img/favicon.png?v=4" alt="" width="26" height="26"><span class="brand-name">Dizzy</span></a>
         <p>Free and open source. Films, series, music, manga, anime, audiobooks and live TV in one app, with watch parties. Android, Windows and Linux.</p>
       </div>
       <div>
@@ -625,6 +642,6 @@
   <p class="lb-cap" id="lbCap"></p>
 </div>
 
-<script src="./assets/js/main.js?v=1.3.7" defer></script>
+<script src="./assets/js/main.js?v=1.6.0" defer></script>
 </body>
 </html>

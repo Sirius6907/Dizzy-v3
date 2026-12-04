@@ -3,8 +3,9 @@
    `dl` edge function (302 to GitHub, counted). File names are deterministic
    per tag, so buttons stay clickable even when the release fetch fails.
 
-   Motion contract: everything degrades — no IntersectionObserver, no
-   matchMedia or prefers-reduced-motion means content shows instantly. */
+   Motion contract: transform/opacity only, one rAF-throttled scroll handler,
+   and everything degrades — no IntersectionObserver, no matchMedia or
+   prefers-reduced-motion means content shows instantly. */
 (function () {
   'use strict';
 
@@ -227,7 +228,15 @@
     $all('[data-dl-label]').forEach(function (el) { el.textContent = label; });
   }
 
-  /* ══ scroll progress + sticky nav + active link ══ */
+  /* ══ hero entrance: unmasks the headline once the fonts are in ══ */
+  function initIntro() {
+    if (reduced) { document.documentElement.className += ' ready'; return; }
+    requestAnimationFrame(function () {
+      document.documentElement.className += ' ready';
+    });
+  }
+
+  /* ══ scroll progress + sticky nav + active link + all scroll-linked work ══ */
   function initNav() {
     var nav = $('#nav'), bar = $('#progressBar'), last = 0, ticking = false;
     function frame() {
@@ -246,6 +255,8 @@
       parallax(y);
       sweepReveals();
       updateDlBar();
+      updateShowcase();
+      updateParty();
     }
     window.addEventListener('scroll', function () {
       if (!ticking) { ticking = true; requestAnimationFrame(frame); }
@@ -275,12 +286,12 @@
 
   /* ══ sticky mobile download bar: shows between the hero and the picker ══ */
   var dlBarEl = null, dlBarOn = false;
-  // the bar floats over the bottom ~90px, so step aside while a showcase section is there
+  // the bar floats over the bottom ~110px, so step aside while a showcase section is there
   function barWouldCover(sel) {
     var el = $(sel);
     if (!el) return false;
     var r = el.getBoundingClientRect();
-    return r.top < window.innerHeight && r.bottom > window.innerHeight - 110;
+    return r.top < window.innerHeight && r.bottom > window.innerHeight - 120;
   }
   function updateDlBar() {
     if (!dlBarEl) return;
@@ -290,7 +301,7 @@
     var pastHero = hero ? y > hero.offsetHeight * 0.7 : y > 520;
     var dlTop = dl ? dl.getBoundingClientRect().top : 1e9;
     // it would sit over the phones or the rail captions, so stay out of the way there
-    var overShow = barWouldCover('#player') || barWouldCover('#shots');
+    var overShow = barWouldCover('#player') || barWouldCover('#shots') || barWouldCover('#features');
     var want = pastHero && dlTop > window.innerHeight * 0.75 && !overShow;
     if (want !== dlBarOn) { dlBarOn = want; dlBarEl.classList.toggle('show', want); }
   }
@@ -304,6 +315,69 @@
       var f = parseFloat(el.getAttribute('data-par')) || 0;
       el.style.setProperty('--py', (y * f).toFixed(1) + 'px');
     }
+  }
+
+  /* ══ showcase: the phone stack follows the step nearest the viewport middle ══ */
+  var shSteps = [], shPhones = [], shActive = -1, shSection = null;
+  function updateShowcase() {
+    if (!shSteps.length || !shSection) return;
+    var r = shSection.getBoundingClientRect();
+    if (r.bottom < -100 || r.top > window.innerHeight + 100) return;
+    var mid = window.innerHeight * 0.48, best = 0, bestD = Infinity;
+    for (var i = 0; i < shSteps.length; i++) {
+      var b = shSteps[i].getBoundingClientRect();
+      var d = Math.abs((b.top + b.bottom) / 2 - mid);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    if (best === shActive) return;
+    shActive = best;
+    for (var j = 0; j < shPhones.length; j++) shPhones[j].classList.toggle('on', j === best);
+  }
+
+  /* ══ watch party: cycle which line of the room log is speaking ══ */
+  var logItems = [], logAt = 0, logTimer = null, partyInView = false;
+  function updateParty() {
+    if (!logItems.length) return;
+    var sec = $('#party');
+    if (!sec) return;
+    var r = sec.getBoundingClientRect();
+    var now = r.top < window.innerHeight * 0.9 && r.bottom > window.innerHeight * 0.1;
+    if (now === partyInView) return;
+    partyInView = now;
+    if (now && !reduced) startLog(); else stopLog();
+  }
+  function startLog() {
+    if (logTimer) return;
+    logTimer = setInterval(function () {
+      logAt = (logAt + 1) % logItems.length;
+      for (var i = 0; i < logItems.length; i++) logItems[i].classList.toggle('live', i === logAt);
+    }, 2600);
+  }
+  function stopLog() {
+    if (logTimer) { clearInterval(logTimer); logTimer = null; }
+  }
+
+  /* ══ pointer tilt on the hero device stack ══ */
+  function initTilt() {
+    var stack = $('#stack');
+    if (!stack || reduced || !finePointer) return;
+    var raf = null, tx = 0, ty = 0;
+    function apply() {
+      raf = null;
+      stack.style.setProperty('--tx', tx.toFixed(2));
+      stack.style.setProperty('--ty', ty.toFixed(2));
+    }
+    stack.addEventListener('mousemove', function (e) {
+      var r = stack.getBoundingClientRect();
+      tx = ((e.clientX - r.left) / r.width - 0.5) * 16;
+      ty = (0.5 - (e.clientY - r.top) / r.height) * 12;
+      stack.classList.add('live');
+      if (!raf) raf = requestAnimationFrame(apply);
+    });
+    stack.addEventListener('mouseleave', function () {
+      tx = 0; ty = 0; stack.classList.remove('live');
+      if (!raf) raf = requestAnimationFrame(apply);
+    });
   }
 
   /* ══ reveals with stagger ══ */
@@ -383,7 +457,7 @@
     el.dataset.counted = '1';
     var target = Number(el.getAttribute('data-count')) || 0;
     if (target === 0) { paintCount(el, 0); return; }
-    var start = performance.now(), dur = 1100;
+    var start = performance.now(), dur = 1200;
     (function tick(now) {
       var p = Math.min(1, (now - start) / dur);
       var eased = 1 - Math.pow(1 - p, 3);
@@ -392,7 +466,7 @@
     })(start);
   }
 
-  /* ══ magnetic buttons + card spotlight ══ */
+  /* ══ magnetic buttons ══ */
   function initPointerFX() {
     if (!finePointer || reduced) return;
     $all('.magnetic').forEach(function (btn) {
@@ -403,13 +477,6 @@
         btn.style.transform = 'translate(' + (x * 9).toFixed(1) + 'px,' + (y * 7).toFixed(1) + 'px)';
       });
       btn.addEventListener('mouseleave', function () { btn.style.transform = ''; });
-    });
-    $all('.card').forEach(function (c) {
-      c.addEventListener('mousemove', function (e) {
-        var r = c.getBoundingClientRect();
-        c.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
-        c.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
-      });
     });
   }
 
@@ -429,7 +496,7 @@
       var prevSnap = rail.style.scrollSnapType, prevBeh = rail.style.scrollBehavior;
       rail.style.scrollSnapType = 'none';
       rail.style.scrollBehavior = 'auto';
-      var from = rail.scrollLeft, t0 = performance.now(), dur = 480;
+      var from = rail.scrollLeft, t0 = performance.now(), dur = 500;
       (function step2(t) {
         var p = Math.min(1, (t - t0) / dur);
         rail.scrollLeft = from + (to - from) * (1 - Math.pow(1 - p, 3));
@@ -583,17 +650,26 @@
   safe(paintHeroCta);
   safe(renderPanel); // clickable immediately, sizes fill in when release loads
   safe(loadRelease);
+  safe(initIntro);
   safe(initNav);
   safe(initReveals);
+  safe(initTilt);
   safe(initPointerFX);
   safe(initRail);
   safe(initFaq);
   safe(initMenu);
   safe(loadStars);
+
+  shSection = $('#features');
+  shSteps = $all('.sh-step');
+  shPhones = $all('.sh-phone');
+  logItems = $all('#roomLog li');
   heroParEls = $all('[data-par]');
   dlBarEl = $('#dlBar');
+  safe(updateShowcase);
   safe(updateDlBar);
-  window.addEventListener('resize', function () { moveGlider(); updateDlBar(); });
-  window.addEventListener('load', moveGlider);
+  safe(updateParty);
+  window.addEventListener('resize', function () { moveGlider(); updateDlBar(); updateShowcase(); });
+  window.addEventListener('load', function () { moveGlider(); updateShowcase(); });
   moveGlider();
 })();
