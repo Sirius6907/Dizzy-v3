@@ -390,6 +390,7 @@ h1 .mask:nth-child(2) > span { transition-delay: .16s; }
   padding: 30px 0; border-top: 1px solid var(--line);
 }
 .sh-step:last-child { border-bottom: 1px solid var(--line); }
+.sh-inline { display: none; } /* only used below 980px, see the media query */
 .sh-idx {
   display: inline-flex; align-items: center; gap: 10px; margin-bottom: 16px;
   font: 600 11.5px var(--body); letter-spacing: .12em; text-transform: uppercase; color: var(--dim);
@@ -819,11 +820,18 @@ h1 .mask:nth-child(2) > span { transition-delay: .16s; }
   .spec-cell:nth-child(odd) { border-left: 0; padding-left: 0; }
   .spec-cell:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .sh-grid { grid-template-columns: 1fr; gap: 0; }
-  .sh-head { order: 0; } .sh-stage { order: 1; } .sh-copy { order: 2; }
-  /* on phones the device sits above the steps instead of floating over them:
-     a sticky panel there would scroll straight through the copy */
-  .sh-stage { position: static; height: min(54vh, 430px); margin: 4px 0 20px; }
-  .sh-phones { height: 100%; width: auto; }
+  .sh-head { order: 0; } .sh-copy { order: 1; }
+  /* the shared sticky stage only reads as a single illustration above the list
+     (a sticky panel here scrolled through the copy), so every step carries its
+     own device instead */
+  .sh-stage { display: none; }
+  .sh-inline {
+    display: block; align-self: center; width: min(52%, 240px); margin: 0 0 24px;
+    padding: 5px; border-radius: 32px;
+    background: linear-gradient(165deg, #2b2f3d, #0a0b12 55%);
+    box-shadow: 0 34px 70px -38px rgba(0, 0, 0, .95), 0 0 0 1px rgba(255, 255, 255, .1);
+  }
+  .sh-inline img { display: block; width: 100%; height: auto; border-radius: 27px; background: var(--ink-3); }
   .sh-step { min-height: 0; padding: 26px 0 30px; }
   .hero-in { grid-template-columns: 1fr; gap: 30px; }
   .stage { min-height: 420px; }
