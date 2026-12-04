@@ -31,11 +31,16 @@ begin
   if v_uid is null then
     return jsonb_build_object('success', false, 'error', 'not_signed_in');
   end if;
-  insert into public.notification_settings (user_id, hide_message_preview)
-  values (v_uid, coalesce(p_hide, false))
-  on conflict (user_id) do update
-    set hide_message_preview = coalesce(p_hide, false),
-        updated_at = now();
+  -- notification_settings has no unique constraint on user_id, so this is an
+  -- update-then-insert rather than an upsert.
+  update public.notification_settings
+     set hide_message_preview = coalesce(p_hide, false),
+         updated_at = now()
+   where user_id = v_uid;
+  if not found then
+    insert into public.notification_settings (user_id, hide_message_preview)
+    values (v_uid, coalesce(p_hide, false));
+  end if;
   return jsonb_build_object('success', true, 'hide', coalesce(p_hide, false));
 end;
 $$;
