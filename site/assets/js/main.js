@@ -1,7 +1,8 @@
 /* Dizzy landing logic: release loading, smart OS/ABI picker, motion system.
-   No cookies, no analytics. Every download button goes through the tracked
-   `dl` edge function (302 to GitHub, counted). File names are deterministic
-   per tag, so buttons stay clickable even when the release fetch fails.
+   No cookies, no analytics. Download links point straight at the GitHub
+   release asset, so the file starts on the first tap; the tap is counted in
+   the background by the `dl` edge function. File names are deterministic per
+   tag, so buttons stay clickable even when the release fetch fails.
 
    Motion contract: transform/opacity only, one rAF-throttled scroll handler,
    and everything degrades — no IntersectionObserver, no matchMedia or
@@ -75,6 +76,31 @@
   function dlUrl(os, file) {
     return DL + '&os=' + encodeURIComponent(os) + '&file=' + encodeURIComponent(file);
   }
+  /* The bytes go straight to GitHub. Routing the tap through the edge
+     function first cost a redirect round-trip (~1s) before the file started,
+     so the count is now fire-and-forget and never in the download's way. */
+  function fileUrl(file) {
+    var a = assetByName(file);
+    if (a && a.url) return a.url;
+    var tag = state.release && state.release.tag;
+    return 'https://github.com/Sirius6907/Dizzy-v3/releases/' +
+      (tag ? 'download/' + tag : 'latest/download') + '/' + file;
+  }
+  function countHit(os, file) {
+    if (!file) return;
+    try {
+      // redirect:manual — the edge answers 302; following it would pull the
+      // whole installer down a second time.
+      fetch(dlUrl(os, file), { redirect: 'manual', keepalive: true })
+        .catch(function () { /* counter hiccup: the download still started */ });
+    } catch (_) { /* blocked by an extension: same, download unaffected */ }
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== document && !(el.getAttribute && el.getAttribute('data-file'))) el = el.parentNode;
+    if (!el || el === document) return;
+    countHit(el.getAttribute('data-os') || state.os, el.getAttribute('data-file'));
+  }, { passive: true });
   function persist() {
     try { localStorage.setItem('dizzy-dl', JSON.stringify({ os: state.os, abi: state.abi })); } catch (_) {}
   }
@@ -148,8 +174,10 @@
       var a = assetByName(f.file);
       var row = document.createElement('a');
       row.className = 'file';
-      row.href = dlUrl(os, f.file);
+      row.href = fileUrl(f.file);
       row.rel = 'noopener';
+      row.setAttribute('data-os', os);
+      row.setAttribute('data-file', f.file);
       var sub = a && a.size ? fmtSize(a.size) : (f.label || '');
       row.innerHTML = '<span class="fi" aria-hidden="true">' +
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>' +
@@ -164,7 +192,9 @@
     var pick = os === 'android'
       ? (files.filter(function (f) { return f.abi === state.abi; })[0] || files[0])
       : files[0];
-    primary.href = dlUrl(os, pick.file);
+    primary.href = fileUrl(pick.file);
+    primary.setAttribute('data-os', os);
+    primary.setAttribute('data-file', pick.file);
     var pa = assetByName(pick.file);
     var lab = $('#dlPrimaryLabel');
     if (lab) lab.textContent = 'Download' + (pa && pa.size ? ' · ' + fmtSize(pa.size) : '');
