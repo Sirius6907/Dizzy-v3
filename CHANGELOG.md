@@ -2,6 +2,48 @@
 
 All notable changes to PlayTorrio V3 will be documented in this file.
 
+## [1.4.0] - 2026-12-07
+
+### Chat got the rest of it
+- **Seen ticks that mean it.** A message shows one tick when sent and
+  "Seen" only after the other person actually opens the thread — on any
+  of your devices, not just the one you read it on.
+- **Typing and real presence.** The other side sees typing dots while you
+  type, "Active now" while the chat is open, and a real last-seen time
+  after. The old permanent "Online" text is gone.
+- **Replies, reactions, edits, deletes.** Long-press to reply with the
+  quoted line, double-tap or long-press to react, fix a typo within
+  15 minutes, and delete for good — deleted messages leave a tombstone
+  instead of a hole. Works in groups too.
+- **Photos, voice notes and GIFs.** Send a picture (kept small and fast),
+  hold-to-record a voice note, or pick a bundled GIF. A message that
+  could not send stays queued on the outbox and retries by itself.
+- **Strangers wait in Requests.** A first message from someone who is not
+  your friend lands in Requests, not your inbox — accept, delete, block
+  or report from there. Muting a chat for 8 hours also stops its pushes.
+- **Find anything in the thread.** Search inside a conversation, and
+  scroll back past the newest 100 messages — history is no longer capped.
+
+### Groups you can actually run
+- Owners can rename the group, remove members and hand ownership over.
+  The invite code stays the way in; the roster shows names and photos.
+
+### A profile that follows you
+- **Name, bio, link and a photo that travels.** Set them once and they
+  show in search and chats on other people's phones too — the photo is
+  private storage, never a public URL.
+- **Friends, not followers.** Your profile shows your real friend count,
+  up to 4 pinned favourites you choose, an optional taste card (your top
+  genres and languages, off unless you turn it on), and what you watched
+  recently. Kids profiles stay out of search and chats entirely.
+
+### Updates you can trust
+- **The updater checks the file before touching it.** Wrong phone model,
+  wrong signature, or an older version disguised as new is refused with
+  a clear reason instead of a silent failure, and the right download is
+  picked for your exact phone type. This is the guard the clobbered
+  v1.3.9 asset taught us to build.
+
 ## [1.3.9] - 2026-12-03
 
 ### Social push that lands on the right screen

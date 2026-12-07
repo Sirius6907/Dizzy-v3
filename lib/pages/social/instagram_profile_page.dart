@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,6 +12,11 @@ import 'package:dizzy/services/social/dizzy_identity_service.dart';
 import 'package:dizzy/services/social/dizzy_social_service.dart';
 import 'package:dizzy/services/social/phone_link_service.dart';
 import 'package:dizzy/services/social/profile_avatar_service.dart';
+import 'package:dizzy/services/social/social_profile_service.dart';
+import 'package:dizzy/services/cloud/cloud_client.dart';
+import 'package:dizzy/widgets/social/peer_avatar.dart';
+import 'friends_page.dart';
+import 'package:dizzy/services/cloud/remote_config_service.dart';
 import 'package:dizzy/services/device/device_id_service.dart';
 import 'package:dizzy/models/continue_watching/continue_watching_item.dart';
 import 'package:dizzy/services/continue_watching/continue_watching_service.dart';
@@ -25,6 +32,7 @@ import 'package:dizzy/services/stats/watch_stats.dart';
 import 'package:dizzy/widgets/common/dizzy_image.dart';
 import 'package:dizzy/widgets/profile/profile_avatar.dart';
 import 'package:dizzy/widgets/profile/profile_avatar_sheet.dart';
+import 'edit_social_profile_page.dart';
 import 'profile_hub_sections.dart';
 import 'social_hub_page.dart';
 import '../../services/social/social_hub_service.dart';
@@ -47,6 +55,26 @@ class _InstagramProfilePageState extends State<InstagramProfilePage>
   String _username = 'binge_master';
   WatchStats _stats = WatchStats.empty;
   int _chaptersRead = 0;
+  SocialProfile? _social;
+
+  bool get _socialV2 => RemoteConfigService.featureEnabled(
+    'social_profile_v2',
+    fallback: false,
+  );
+
+  Future<void> _loadSocial() async {
+    if (!_socialV2) return;
+    try {
+      final mine = await SocialProfileService.loadMine();
+      final uid =
+          CloudClient.isReady ? CloudClient.db.auth.currentUser?.id : null;
+      final peer = uid == null ? null : await SocialProfileService.loadPeer(uid);
+      if (!mounted) return;
+      setState(() => _social = peer ?? mine);
+    } catch (_) {
+      // Social block is decoration until the RPC exists; fail-soft.
+    }
+  }
 
   @override
   void initState() {
@@ -73,6 +101,7 @@ class _InstagramProfilePageState extends State<InstagramProfilePage>
       final history = await MangaService().getReadingHistory();
       chapters = history.length;
     } catch (_) {}
+    unawaited(_loadSocial());
     if (mounted) {
       setState(() {
         _deviceCode = code;
@@ -89,6 +118,356 @@ class _InstagramProfilePageState extends State<InstagramProfilePage>
   void dispose() {
     _tabController.dispose();
     super.dispose();
+  }
+
+  /// Phase 5 (100x P5): social identity block under the device stats
+  /// identity row — display name, bio, link and the friends count.
+  Widget _socialHeaderBlock(Color ink, Color inkSoft) {
+    final social = _social;
+    if (social == null) return const SizedBox.shrink();
+    final name = (social.displayName ?? '').trim();
+    final bio = (social.bio ?? '').trim();
+    final link = (social.link ?? '').trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: PrismSpace.md),
+        if (name.isNotEmpty)
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: ink,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        if (bio.isNotEmpty) ...[
+          const SizedBox(height: PrismSpace.xxs),
+          Text(bio, style: TextStyle(color: inkSoft, fontSize: 13)),
+        ],
+        if (link.isNotEmpty) ...[
+          const SizedBox(height: PrismSpace.xxs),
+          GestureDetector(
+            onTap: () async {
+              final uri = Uri.tryParse(
+                link.startsWith('http') ? link : 'https://$link',
+              );
+              var opened = false;
+              if (uri != null) {
+                try {
+                  opened = await launchUrl(
+                    uri,
+                    mode: LaunchMode.externalApplication,
+                  );
+                } catch (_) {
+                  opened = false;
+                }
+              }
+              if (!opened && mounted) {
+                DizzyNotify.show(
+                  context,
+                  "That link couldn't open.",
+                  tone: NotifyTone.warn,
+                );
+              }
+            },
+            child: Text(
+              link,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: inkSoft,
+                fontSize: 12.5,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: PrismSpace.xxs),
+        TextButton(
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => const FriendsPage(initialTab: 2),
+            ),
+          ),
+          child: Text(
+            '${social.friends} friend${social.friends == 1 ? '' : 's'}',
+            style: TextStyle(
+              color: inkSoft,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Pinned favourites (owner-chosen, max 4), opt-in taste card, and a
+  /// recents line — all behind `social_profile_v2`.
+  Widget _socialExtras(
+    Color ink,
+    Color inkSoft,
+    Color panel,
+    Color hairline,
+  ) {
+    final social = _social;
+    if (social == null) return const SizedBox.shrink();
+    final pinned = social.pinnedTitles;
+    final taste = social.taste;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Pinned favourites',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _pickPinned,
+              child: const Text('Edit'),
+            ),
+          ],
+        ),
+        if (pinned.isEmpty)
+          Text(
+            'No pinned favourites yet — tap Edit to choose up to 4.',
+            style: TextStyle(color: inkSoft, fontSize: 12.5),
+          )
+        else
+          SizedBox(
+            height: 104,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: pinned.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (ctx, i) {
+                final p = pinned[i];
+                final title = (p['title'] ?? '').toString();
+                final poster = (p['poster'] ?? '').toString();
+                return SizedBox(
+                  width: 68,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: poster.isEmpty
+                            ? Container(
+                                width: 68,
+                                height: 84,
+                                color: panel,
+                                alignment: Alignment.center,
+                                child: Icon(
+                                  Icons.movie_rounded,
+                                  color: inkSoft,
+                                ),
+                              )
+                            : Image.network(
+                                poster,
+                                width: 68,
+                                height: 84,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(
+                                  width: 68,
+                                  height: 84,
+                                  color: panel,
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    Icons.movie_rounded,
+                                    color: inkSoft,
+                                  ),
+                                ),
+                              ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: inkSoft, fontSize: 10.5),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        if (social.tastePublic && taste != null) ...[
+          const SizedBox(height: DizzySpace.md),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(DizzySpace.md),
+            decoration: BoxDecoration(
+              color: panel,
+              borderRadius: BorderRadius.circular(DizzyRadius.md),
+              border: Border.all(color: hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Taste card',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: DizzySpace.xs),
+                if (taste.genres.isNotEmpty)
+                  Text(
+                    taste.genres.take(5).join(' · '),
+                    style: TextStyle(color: inkSoft, fontSize: 12.5),
+                  ),
+                if (taste.langs.isNotEmpty)
+                  Text(
+                    taste.langs.take(4).join(' · '),
+                    style: TextStyle(color: inkSoft, fontSize: 12.5),
+                  ),
+                const SizedBox(height: DizzySpace.xxs),
+                Text(
+                  '${taste.events} titles tracked',
+                  style: TextStyle(color: inkSoft, fontSize: 11.5),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: DizzySpace.sm),
+        ValueListenableBuilder<List<ContinueWatchingItem>>(
+          valueListenable: ContinueWatchingService.activeItems,
+          builder: (context, items, _) {
+            if (items.isEmpty) return const SizedBox.shrink();
+            final titles = items
+                .take(3)
+                .map((i) => i.title)
+                .join(' · ');
+            return Text(
+              'Recently watched: $titles',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: inkSoft, fontSize: 12),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickPinned() async {
+    final items = ContinueWatchingService.activeItems.value.take(12).toList();
+    if (items.isEmpty) {
+      DizzyNotify.show(
+        context,
+        'Watch something first — pinned favourites come from your watching list.',
+        tone: NotifyTone.warn,
+      );
+      return;
+    }
+    final selected = <String>{
+      for (final p in (_social?.pinnedTitles ?? const []))
+        (p['id'] ?? '').toString(),
+    };
+    final isLight = AppThemeService.currentPalette.value.isLight;
+    final ink = isLight ? PrismLight.ink : Colors.white;
+    final picked = await showDialog<List<Map<String, dynamic>>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor:
+              AppThemeService.currentPalette.value.scaffoldBackgroundColor,
+          title: Text(
+            'Pin up to 4 favourites',
+            style: TextStyle(color: ink, fontWeight: FontWeight.w800),
+          ),
+          content: SizedBox(
+            width: 320,
+            height: 320,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final item in items)
+                  CheckboxListTile(
+                    dense: true,
+                    title: Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: ink),
+                    ),
+                    subtitle: Text(
+                      [item.type, if (item.year != null) item.year!].join(' · '),
+                      style: TextStyle(color: ink, fontSize: 11),
+                    ),
+                    value: selected.contains(item.id),
+                    onChanged: (on) {
+                      setLocal(() {
+                        if (on == true) {
+                          if (selected.length < 4) selected.add(item.id);
+                        } else {
+                          selected.remove(item.id);
+                        }
+                      });
+                    },
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                final result = <Map<String, dynamic>>[
+                  for (final item in items)
+                    if (selected.contains(item.id))
+                      {
+                        'id': item.id,
+                        'title': item.title,
+                        'poster': item.posterUrl ?? '',
+                      },
+                ];
+                Navigator.of(ctx).pop(result);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final ok = await SocialProfileService.savePinnedTitles(picked);
+    if (!mounted) return;
+    if (ok) {
+      setState(() {
+        _social = (_social ?? const SocialProfile()).copyWith(
+          pinnedTitles: picked,
+        );
+      });
+    } else {
+      DizzyNotify.show(
+        context,
+        "Couldn't save favourites — check net, then try again.",
+        tone: NotifyTone.warn,
+      );
+    }
   }
 
   void _showClaimUsernameDialog() {
@@ -758,14 +1137,29 @@ class _InstagramProfilePageState extends State<InstagramProfilePage>
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          ProfileAvatar(
-                            size: 86,
-                            username: _username,
-                            editable: true,
-                            onTap: () => ProfileAvatarSheet.show(
-                              context,
-                              username: _username,
-                            ),
+                          ValueListenableBuilder<String?>(
+                            valueListenable: ProfileAvatarService.path,
+                            builder: (context, localPath, _) {
+                              if ((localPath ?? '').isEmpty &&
+                                  (_social?.avatarPath ?? '').isNotEmpty) {
+                                return PeerAvatar(
+                                  avatarUrl: _social!.avatarPath,
+                                  fallbackName: _username,
+                                  radius: 43,
+                                  backgroundColor: panel,
+                                  textColor: ink,
+                                );
+                              }
+                              return ProfileAvatar(
+                                size: 86,
+                                username: _username,
+                                editable: true,
+                                onTap: () => ProfileAvatarSheet.show(
+                                  context,
+                                  username: _username,
+                                ),
+                              );
+                            },
                           ),
                           const SizedBox(width: PrismSpace.md),
                           Expanded(
@@ -876,6 +1270,7 @@ class _InstagramProfilePageState extends State<InstagramProfilePage>
                           ),
                         ],
                       ),
+                      if (_socialV2) _socialHeaderBlock(ink, inkSoft),
                       const SizedBox(height: PrismSpace.xl),
                       // Binge stats — three separate clay tiles, one number
                       // each. Labels are micro-caps so the numerals own the
@@ -1008,8 +1403,40 @@ class _InstagramProfilePageState extends State<InstagramProfilePage>
                               ),
                             ),
                           ),
+                          if (RemoteConfigService.featureEnabled(
+                            'social_profile_v2',
+                            fallback: false,
+                          )) ...[
+                            const SizedBox(width: DizzySpace.xs),
+                            Tooltip(
+                              message: 'Edit profile',
+                              child: DizzyTactileButton(
+                                width: 44,
+                                height: 42,
+                                padding: EdgeInsets.zero,
+                                onTap: () async {
+                                  final saved = await Navigator.of(
+                                    context,
+                                  ).push<bool>(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          const EditSocialProfilePage(),
+                                    ),
+                                  );
+                                  if (saved == true) unawaited(_loadSocial());
+                                },
+                                child: Icon(
+                                  Icons.edit_rounded,
+                                  size: 18,
+                                  color: ink,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
+                      if (_socialV2)
+                        _socialExtras(ink, inkSoft, panel, hairline),
                       const SizedBox(height: DizzySpace.md),
                       // Phase B — Account Hub sections (plan §2b).
                       const ProfileHubSections(),

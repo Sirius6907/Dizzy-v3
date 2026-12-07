@@ -1,8 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'dart:async';
+
 import '../cloud/cloud_client.dart';
 import '../errors/app_log.dart';
+import 'chat_v2_service.dart';
 import 'dizzy_group_service.dart';
 import 'dizzy_social_service.dart';
 
@@ -148,11 +151,15 @@ class SocialHubService {
   /// resurrect an already-cleared badge.
   static Future<void> markRead(String threadId, {DateTime? through}) async {
     await _advance(_dmKey(threadId), through);
+    // Phase 2: the server cursor is the truth across devices; the prefs key
+    // above stays as the offline cache.
+    if (ChatV2.enabled) unawaited(ChatV2.markDmRead(threadId));
   }
 
   /// Marks a group read through [through] (defaults to now).
   static Future<void> markGroupRead(String groupId, {DateTime? through}) async {
     await _advance(_groupKey(groupId), through);
+    if (ChatV2.enabled) unawaited(ChatV2.markGroupRead(groupId));
   }
 
   static Future<void> _advance(String key, DateTime? through) async {
@@ -234,6 +241,25 @@ class SocialHubService {
         );
       }
 
+      // Phase 2: when the durable schema is live, the server's per-thread
+      // counts win over the local scan. Muted threads keep their messages
+      // but stop counting toward the badge.
+      final summary = ChatV2.enabled ? await ChatV2.unreadSummary() : null;
+      if (summary != null) {
+        for (var i = 0; i < items.length; i++) {
+          final s = summary[items[i].threadId];
+          if (s == null) continue;
+          items[i] = SocialInboxItem(
+            threadId: items[i].threadId,
+            peerUid: items[i].peerUid,
+            lastBody: items[i].lastBody,
+            lastKind: items[i].lastKind,
+            lastAt: items[i].lastAt,
+            unreadCount: s.muted ? 0 : s.unread,
+          );
+        }
+      }
+
       items.sort((a, b) {
         final at = a.lastAt?.millisecondsSinceEpoch ?? 0;
         final bt = b.lastAt?.millisecondsSinceEpoch ?? 0;
@@ -305,6 +331,23 @@ class SocialHubService {
         );
       }
 
+      final summary = ChatV2.enabled ? await ChatV2.unreadSummary() : null;
+      if (summary != null) {
+        for (var i = 0; i < items.length; i++) {
+          final s = summary[items[i].groupId];
+          if (s == null) continue;
+          items[i] = SocialGroupItem(
+            groupId: items[i].groupId,
+            name: items[i].name,
+            memberCount: items[i].memberCount,
+            lastBody: items[i].lastBody,
+            lastKind: items[i].lastKind,
+            lastAt: items[i].lastAt,
+            unreadCount: s.muted ? 0 : s.unread,
+          );
+        }
+      }
+
       items.sort((a, b) {
         final at = a.lastAt?.millisecondsSinceEpoch ?? 0;
         final bt = b.lastAt?.millisecondsSinceEpoch ?? 0;
@@ -322,6 +365,25 @@ class SocialHubService {
   /// Recomputes every unread count for the hub badges without opening the
   /// page. Safe to call at boot and on resume.
   static Future<void> refreshTotal() async {
+    // Test seam: the same computation the server summary branch uses below,
+    // so a badge test does not need a live session. Ignored when the feature
+    // flag is off, exactly like the real summary.
+    final testSummary = ChatV2.testUnreadSummary;
+    if (testSummary != null && ChatV2.enabled) {
+      var dm = 0;
+      var group = 0;
+      for (final s in testSummary.values) {
+        if (s.muted) continue;
+        if (s.kind == 'group') {
+          group += s.unread;
+        } else {
+          dm += s.unread;
+        }
+      }
+      _setDm(dm);
+      _setGroup(group);
+      return;
+    }
     if (!CloudClient.isReady) {
       _setDm(0);
       _setGroup(0);
@@ -332,6 +394,26 @@ class SocialHubService {
       _setDm(0);
       _setGroup(0);
       return;
+    }
+    // Phase 2: one RPC replaces the two full-message scans below. Null means
+    // the schema is old, so fall through to the local cursor path.
+    if (ChatV2.enabled) {
+      final summary = await ChatV2.unreadSummary();
+      if (summary != null) {
+        var dm = 0;
+        var group = 0;
+        for (final s in summary.values) {
+          if (s.muted) continue;
+          if (s.kind == 'group') {
+            group += s.unread;
+          } else {
+            dm += s.unread;
+          }
+        }
+        _setDm(dm);
+        _setGroup(group);
+        return;
+      }
     }
     try {
       final threads = await _fetchThreads(uid);

@@ -5,8 +5,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../cloud/cloud_client.dart';
+import 'chat_v2_service.dart';
 import '../errors/app_error_log.dart';
 import '../errors/app_log.dart';
+import 'media_upload_service.dart';
 
 /// User search match result.
 class DizzyUserMatch {
@@ -44,6 +46,15 @@ class DizzyDirectMessage {
   final String? mediaRef;
   final DateTime createdAt;
 
+  /// Phase 2 durable truth (null on the old schema).
+  final DateTime? editedAt;
+  final DateTime? deletedAt;
+  final String? replyToId;
+  final String? replyPreview;
+
+  /// Phase 3 media facts (`w/h/bytes/thumb_path`, voice `duration_ms`).
+  final Map<String, dynamic>? mediaMeta;
+
   const DizzyDirectMessage({
     required this.id,
     required this.threadId,
@@ -53,7 +64,35 @@ class DizzyDirectMessage {
     required this.body,
     this.mediaRef,
     required this.createdAt,
+    this.editedAt,
+    this.deletedAt,
+    this.replyToId,
+    this.replyPreview,
+    this.mediaMeta,
   });
+
+  bool get isDeleted => deletedAt != null;
+
+  DizzyDirectMessage copyWith({
+    String? body,
+    DateTime? editedAt,
+    DateTime? deletedAt,
+    String? replyPreview,
+  }) => DizzyDirectMessage(
+    id: id,
+    threadId: threadId,
+    senderId: senderId,
+    clientMsgId: clientMsgId,
+    kind: kind,
+    body: body ?? this.body,
+    mediaRef: mediaRef,
+    createdAt: createdAt,
+    editedAt: editedAt ?? this.editedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
+    replyToId: replyToId,
+    replyPreview: replyPreview ?? this.replyPreview,
+    mediaMeta: mediaMeta,
+  );
 
   factory DizzyDirectMessage.fromJson(Map<String, dynamic> json) =>
       DizzyDirectMessage(
@@ -67,6 +106,13 @@ class DizzyDirectMessage {
         createdAt:
             DateTime.tryParse(json['created_at']?.toString() ?? '') ??
             DateTime.now(),
+        editedAt: DateTime.tryParse(json['edited_at']?.toString() ?? ''),
+        deletedAt: DateTime.tryParse(json['deleted_at']?.toString() ?? ''),
+        replyToId: json['reply_to_id']?.toString(),
+        replyPreview: json['reply_preview']?.toString(),
+        mediaMeta: json['media_meta'] is Map
+            ? Map<String, dynamic>.from(json['media_meta'] as Map)
+            : null,
       );
 }
 
@@ -194,6 +240,26 @@ class DizzySocialService {
     }
   }
 
+  /// The Phase 2 RPCs return `social_profiles.avatar_path` (a private storage
+  /// path) coalesced ahead of the legacy monogram. Peers can only render an
+  /// http(s) URL, so a path is minted into a 1-hour signed URL here — once,
+  /// before it enters any cache. Device-local paths are never uploaded.
+  static Future<String?> _networkAvatar(String? raw) async {
+    final value = raw?.trim() ?? '';
+    if (value.isEmpty) return null;
+    if (value.startsWith('http://') || value.startsWith('https://')) {
+      return value;
+    }
+    // Local filesystem paths (or preset monogram tokens) are not ours to
+    // upload and must never become network images.
+    if (value.startsWith('/') ||
+        value.startsWith('file:') ||
+        !value.contains('/')) {
+      return null;
+    }
+    return MediaUploadService.signedUrl('avatars', value);
+  }
+
   /// Instant GIN Trigram Search for @usernames and friends.
   /// Throws on unavailable cloud or lookup failure; [] means no matches.
   static Future<List<DizzyUserMatch>> searchUsers(String query) async {
@@ -210,12 +276,20 @@ class DizzySocialService {
       );
 
       if (res is List) {
-        return res
-            .map(
-              (item) =>
-                  DizzyUserMatch.fromJson(Map<String, dynamic>.from(item)),
-            )
-            .toList();
+        final matches = <DizzyUserMatch>[];
+        for (final item in res) {
+          final json = Map<String, dynamic>.from(item as Map);
+          final match = DizzyUserMatch.fromJson(json);
+          matches.add(
+            DizzyUserMatch(
+              userId: match.userId,
+              username: match.username,
+              displayName: match.displayName,
+              avatarUrl: await _networkAvatar(match.avatarUrl),
+            ),
+          );
+        }
+        return matches;
       }
       throw const FormatException('Invalid user search response');
     } catch (e) {
@@ -282,8 +356,10 @@ class DizzySocialService {
           if (m.displayName.isNotEmpty) {
             nextDisplay[m.userId] = m.displayName;
           }
-          final avatar = m.avatarUrl?.trim() ?? '';
-          if (avatar.isNotEmpty) nextAvatars[m.userId] = avatar;
+          final avatar = await _networkAvatar(m.avatarUrl);
+          if (avatar != null && avatar.isNotEmpty) {
+            nextAvatars[m.userId] = avatar;
+          }
         }
         // Mark every uid the server answered for, including rows it left out
         // (deleted/banned accounts), so we do not retry them every screen.
@@ -304,6 +380,39 @@ class DizzySocialService {
     }
   }
 
+  /// Seeds the resolver caches from already-fetched search matches, so a
+  /// search row's name and picture render immediately instead of waiting
+  /// for a separate `resolve_usernames` round-trip (which the search page
+  /// never triggered — its rows fell back to initial-only avatars).
+  /// Publish order mirrors [resolveUsernames]: names notifier last.
+  static void seedResolvedMatches(Iterable<DizzyUserMatch> matches) {
+    final nextNames = Map<String, String>.from(resolvedNames.value);
+    final nextDisplay = Map<String, String>.from(resolvedDisplayNames.value);
+    final nextAvatars = Map<String, String>.from(resolvedAvatars.value);
+    var changed = false;
+    for (final m in matches) {
+      if (m.userId.isEmpty) continue;
+      if (m.username.isNotEmpty && nextNames[m.userId] != m.username) {
+        nextNames[m.userId] = m.username;
+        changed = true;
+      }
+      if (m.displayName.isNotEmpty &&
+          nextDisplay[m.userId] != m.displayName) {
+        nextDisplay[m.userId] = m.displayName;
+        changed = true;
+      }
+      final avatar = m.avatarUrl?.trim() ?? '';
+      if (avatar.isNotEmpty && nextAvatars[m.userId] != avatar) {
+        nextAvatars[m.userId] = avatar;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    resolvedDisplayNames.value = nextDisplay;
+    resolvedAvatars.value = nextAvatars;
+    resolvedNames.value = nextNames;
+  }
+
   /// Best-effort display name for a uid — profile display name, then the
   /// resolved @username, then a neutral human label while the resolver has
   /// no answer.
@@ -321,6 +430,49 @@ class DizzySocialService {
       return 'You';
     }
     return 'Dizzy member';
+  }
+
+  /// Storage-path → signed-URL cache for cross-device avatars
+  /// (`social_profiles.avatar_path` in the private `avatars` bucket).
+  /// Keyed by path: a new upload is a new path, so entries never go stale.
+  static final ValueNotifier<Map<String, String>> signedAvatars =
+      ValueNotifier<Map<String, String>>(const {});
+
+  /// Test seam: replaces the real signer in widget/unit tests.
+  static Future<String?> Function(String path)? avatarSignerForTest;
+
+  static bool isAvatarStoragePath(String? raw) {
+    final v = raw?.trim() ?? '';
+    return v.isNotEmpty &&
+        !v.startsWith('http://') &&
+        !v.startsWith('https://') &&
+        v.contains('/');
+  }
+
+  /// Resolves a resolver-cache avatar value to something renderable:
+  /// http(s) passes through, a storage path is signed (1 h) and cached,
+  /// preset tokens return null (callers render them as monograms).
+  static Future<String?> signedAvatarUrl(String? raw) async {
+    final v = raw?.trim() ?? '';
+    if (v.isEmpty) return null;
+    if (v.startsWith('http://') || v.startsWith('https://')) return v;
+    if (!isAvatarStoragePath(v)) return null;
+    final cached = signedAvatars.value[v];
+    if (cached != null) return cached;
+    final signer =
+        avatarSignerForTest ??
+        (path) => MediaUploadService.signedUrl('avatars', path);
+    final url = await signer(v);
+    if (url == null || url.isEmpty) return null;
+    signedAvatars.value = {...signedAvatars.value, v: url};
+    return url;
+  }
+
+  /// Synchronous cache peek for widgets that already resolved this path.
+  static String? cachedSignedAvatar(String? raw) {
+    final v = raw?.trim() ?? '';
+    if (v.startsWith('http://') || v.startsWith('https://')) return v;
+    return signedAvatars.value[v];
   }
 
   /// Resolved avatar URL for a uid, or null while it is unknown. Callers
@@ -343,16 +495,23 @@ class DizzySocialService {
 
   /// Loads the latest messages of a thread, oldest first. The DM page
   /// previously showed only a hardcoded sample; this is the real read.
+  /// [before] is a keyset cursor: pass the oldest loaded message's
+  /// `createdAt` to fetch the previous page (100x D8, 50 per page).
   static Future<List<DizzyDirectMessage>> loadThreadMessages(
     String threadId, {
-    int limit = 100,
+    int limit = 50,
+    DateTime? before,
   }) async {
     if (!CloudClient.isReady || threadId.isEmpty) return const [];
     try {
-      final res = await CloudClient.db
+      var query = CloudClient.db
           .from('dm_messages')
           .select()
-          .eq('thread_id', threadId)
+          .eq('thread_id', threadId);
+      if (before != null) {
+        query = query.lt('created_at', before.toUtc().toIso8601String());
+      }
+      final res = await query
           .order('created_at', ascending: false)
           .limit(limit);
       final rows = res
@@ -377,6 +536,9 @@ class DizzySocialService {
     required String body,
     String kind = 'text',
     String? mediaRef,
+    String? replyToId,
+    String? replyPreview,
+    Map<String, dynamic>? mediaMeta,
   }) async {
     if (!CloudClient.isReady) return false;
     final myUid = CloudClient.db.auth.currentUser?.id;
@@ -394,15 +556,50 @@ class DizzySocialService {
         'user2_id': recipientUid,
       }, onConflict: 'thread_id', ignoreDuplicates: true);
 
-      // Insert message with client_msg_id idempotency
-      await CloudClient.db.from('dm_messages').insert({
+      // Phase 4: throttled send RPC (20261212) when the flag is on. A hard
+      // refusal (rate_limited / blocked) returns false with NO direct-insert
+      // fallback — falling back would bypass the throttle. Null (RPC
+      // missing on an old schema) falls through to the direct insert below.
+      if (ChatV2.enabled) {
+        final rpcResult = await ChatV2.trySendDmRpc(
+          threadId: threadId,
+          clientMsgId: clientMsgId.toString(),
+          kind: kind,
+          body: body,
+          mediaRef: mediaRef,
+          replyToId: replyToId,
+          replyPreview: replyPreview,
+          mediaMeta: mediaMeta,
+        );
+        if (rpcResult != null) return rpcResult;
+      }
+
+      // Insert message with client_msg_id idempotency. Reply columns only
+      // exist after the Phase 2 migration: if they do not, retry without
+      // them so a new client on an old schema still sends (100x §9.1).
+      final payload = <String, dynamic>{
         'thread_id': threadId,
         'sender_id': myUid,
         'client_msg_id': clientMsgId,
         'kind': kind,
         'body': body,
         'media_ref': mediaRef,
-      });
+      };
+      if (replyToId != null && replyToId.isNotEmpty) {
+        payload['reply_to_id'] = replyToId;
+        payload['reply_preview'] = replyPreview;
+      }
+      if (mediaMeta != null) payload['media_meta'] = mediaMeta;
+      try {
+        await CloudClient.db.from('dm_messages').insert(payload);
+      } catch (e) {
+        final hasReply = replyToId != null && replyToId.isNotEmpty;
+        if (!hasReply && mediaMeta == null) rethrow;
+        payload.remove('reply_to_id');
+        payload.remove('reply_preview');
+        payload.remove('media_meta');
+        await CloudClient.db.from('dm_messages').insert(payload);
+      }
 
       return true;
     } catch (e) {
@@ -418,12 +615,17 @@ class DizzySocialService {
     }
   }
 
-  /// Subscribes to real-time incoming messages for a conversation thread.
+  /// Subscribes to real-time messages for a conversation thread.
+  ///
+  /// INSERT was the only event Phase 1 handled. Phase 2 adds UPDATE (edit and
+  /// tombstone) and DELETE, so a peer's edit/delete lands without a reload.
   static RealtimeChannel subscribeToThread(
     String threadId, {
     required void Function(DizzyDirectMessage message) onMessage,
+    void Function(DizzyDirectMessage message)? onUpdate,
+    void Function(String messageId)? onDelete,
   }) {
-    return CloudClient.db
+    var channel = CloudClient.db
         .channel('public:dm_messages:thread_$threadId')
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
@@ -440,7 +642,41 @@ class DizzySocialService {
               onMessage(DizzyDirectMessage.fromJson(row));
             }
           },
-        )
-        .subscribe();
+        );
+    if (onUpdate != null) {
+      channel = channel.onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'dm_messages',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'thread_id',
+          value: threadId,
+        ),
+        callback: (payload) {
+          final row = payload.newRecord;
+          if (row.isNotEmpty) {
+            onUpdate(DizzyDirectMessage.fromJson(row));
+          }
+        },
+      );
+    }
+    if (onDelete != null) {
+      channel = channel.onPostgresChanges(
+        event: PostgresChangeEvent.delete,
+        schema: 'public',
+        table: 'dm_messages',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'thread_id',
+          value: threadId,
+        ),
+        callback: (payload) {
+          final id = payload.oldRecord['id']?.toString() ?? '';
+          if (id.isNotEmpty) onDelete(id);
+        },
+      );
+    }
+    return channel.subscribe();
   }
 }

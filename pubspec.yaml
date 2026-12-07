@@ -21,7 +21,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # versionCode <= 2031 is treated by Android as a DOWNGRADE and the update is
 # hard-blocked ("package not valid"). 1032 keeps every future APK above that
 # floor even if the ABI override ever stops applying (as it did in v1.3.0).
-version: 1.3.10+1042
+version: 1.4.0+1043
 
 environment:
   sdk: ^3.11.5
@@ -100,6 +100,8 @@ dependencies:
   # codegen version — FRB's runtime and generator must match exactly.
   flutter_rust_bridge: 2.9.0
   flutter_inappwebview: 6.1.5
+  image: ^4.13.1
+  record: ^7.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -197,6 +199,7 @@ flutter:
     - assets/support_kb/
     - assets/brands/
     - assets/adblock/
+    - assets/gif/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

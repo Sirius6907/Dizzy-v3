@@ -65,6 +65,8 @@ import './pages/common/ban_notice_screen.dart';
 import './pages/common/update_required_screen.dart';
 import './services/moderation/ban_service.dart';
 import './services/messaging/dm_outbox.dart';
+import './services/messaging/group_outbox.dart';
+import './services/social/dizzy_group_service.dart';
 import './services/messaging/oem_kill_detector.dart';
 import './services/notification/notification_service.dart';
 import './services/notification/notification_triggers.dart';
@@ -457,6 +459,20 @@ class _DizzyAppState extends State<DizzyApp> with WidgetsBindingObserver {
       DizzySocialService.sendDirectMessage(
         recipientUid: e.recipientUid,
         body: e.body,
+        kind: e.kind,
+        mediaRef: e.mediaPath,
+        mediaMeta: DmOutbox.decodeMeta(e.metaJson),
+      );
+
+  static Future<bool> _sendGroupOutboxEntry(GroupOutboxEntry e) =>
+      DizzyGroupService.sendMessage(
+        groupId: e.groupId,
+        body: e.body,
+        kind: e.kind,
+        mediaRef: e.mediaPath,
+        replyToId: e.replyToId,
+        replyPreview: e.replyPreview,
+        mediaMeta: DmOutbox.decodeMeta(e.metaJson),
       );
 
   /// Phase K4: outbox is the only part of this that can lose data, so it
@@ -464,6 +480,8 @@ class _DizzyAppState extends State<DizzyApp> with WidgetsBindingObserver {
   Future<void> _bootOutbox() async {
     await DmOutbox.load();
     DmOutbox.startScheduler(_sendOutboxEntry);
+    await GroupOutbox.load();
+    GroupOutbox.startScheduler(_sendGroupOutboxEntry);
     _ensureMarkAliveTimer();
     unawaited(OemKillDetector.markAlive());
     final suggest = await OemKillDetector.considerBoot(

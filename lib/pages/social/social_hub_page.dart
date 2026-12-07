@@ -9,6 +9,7 @@ import 'package:dizzy/services/social/dizzy_group_service.dart';
 import 'package:dizzy/services/social/dizzy_social_service.dart';
 import 'package:dizzy/services/social/social_hub_service.dart';
 import 'package:dizzy/widgets/prism/prism_card.dart';
+import 'package:dizzy/widgets/social/peer_avatar.dart';
 
 import '../../services/theme/app_theme_service.dart';
 import '../../widgets/social/social_hub_sheet.dart';
@@ -16,6 +17,8 @@ import '../settings/watch_party_page.dart';
 import 'direct_message_page.dart';
 import 'friends_page.dart';
 import 'group_chat_page.dart';
+import 'message_requests_page.dart';
+import '../../services/cloud/remote_config_service.dart';
 import 'groups_page.dart';
 
 /// Social Hub v2 — the single front door for everything social.
@@ -161,6 +164,15 @@ class _SocialHubPageState extends State<SocialHubPage> {
           style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
         ),
         actions: [
+          if (RemoteConfigService.featureEnabled(
+            'social_chat_v2',
+            fallback: false,
+          ))
+            IconButton(
+              tooltip: 'Message requests',
+              onPressed: () => _open(const MessageRequestsPage()),
+              icon: const Icon(Icons.mark_email_unread_outlined),
+            ),
           IconButton(
             tooltip: 'Find friends',
             onPressed: () => _open(const FriendsPage()),
@@ -446,7 +458,6 @@ class _InboxRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
     final unread = item.unreadCount;
     return InkWell(
       onTap: onTap,
@@ -455,22 +466,14 @@ class _InboxRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: unread > 0 ? 0.24 : 0.12),
-                shape: BoxShape.circle,
+            PeerAvatar(
+              avatarUrl: DizzySocialService.avatarFor(item.peerUid),
+              fallbackName: name,
+              radius: 21,
+              backgroundColor: accent.withValues(
+                alpha: unread > 0 ? 0.24 : 0.12,
               ),
-              child: Text(
-                initial,
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              textColor: accent,
             ),
             const SizedBox(width: 12),
             Expanded(

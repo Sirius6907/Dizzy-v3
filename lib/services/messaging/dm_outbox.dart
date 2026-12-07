@@ -18,6 +18,9 @@ class OutboxEntry {
     required this.recipientUsername,
     required this.body,
     required this.createdAtMs,
+    this.kind = 'text',
+    this.mediaPath,
+    this.metaJson,
     this.attempts = 0,
     this.lastAttemptMs = 0,
   });
@@ -27,6 +30,16 @@ class OutboxEntry {
   final String recipientUsername;
   final String body;
   final int createdAtMs;
+
+  /// Phase 3 (100x D10): the outbox now carries a kind discriminator and the
+  /// storage path for an already-uploaded picture. Old entries decode as
+  /// `kind: 'text'`, so a phone with a queued message survives the update.
+  final String kind;
+  final String? mediaPath;
+
+  /// JSON-encoded `media_meta` (w/h/thumb/duration) from Phase 3 onwards.
+  /// Kept as a string so old entries decode unchanged.
+  final String? metaJson;
   final int attempts;
 
   /// 0 = never attempted.
@@ -38,6 +51,9 @@ class OutboxEntry {
     'user': recipientUsername,
     'body': body,
     'ts': createdAtMs,
+    'kind': kind,
+    'media': mediaPath,
+    'meta': metaJson,
     'attempts': attempts,
     'last': lastAttemptMs,
   };
@@ -48,16 +64,29 @@ class OutboxEntry {
     recipientUsername: j['user'] as String? ?? '',
     body: j['body'] as String? ?? '',
     createdAtMs: (j['ts'] as num?)?.toInt() ?? 0,
+    kind: (j['kind'] as String?)?.trim().isNotEmpty == true
+        ? j['kind'] as String
+        : 'text',
+    mediaPath: (j['media'] as String?)?.trim().isNotEmpty == true
+        ? j['media'] as String
+        : null,
+    metaJson: (j['meta'] as String?)?.trim().isNotEmpty == true
+        ? j['meta'] as String
+        : null,
     attempts: (j['attempts'] as num?)?.toInt() ?? 0,
     lastAttemptMs: (j['last'] as num?)?.toInt() ?? 0,
   );
 
-  OutboxEntry copyWith({int? attempts, int? lastAttemptMs}) => OutboxEntry(
+  OutboxEntry copyWith({int? attempts, int? lastAttemptMs, String? metaJson}) =>
+      OutboxEntry(
     id: id,
     recipientUid: recipientUid,
     recipientUsername: recipientUsername,
     body: body,
     createdAtMs: createdAtMs,
+    kind: kind,
+    mediaPath: mediaPath,
+    metaJson: metaJson ?? this.metaJson,
     attempts: attempts ?? this.attempts,
     lastAttemptMs: lastAttemptMs ?? this.lastAttemptMs,
   );
@@ -130,7 +159,11 @@ class DmOutbox {
       return v
           .whereType<Map<String, dynamic>>()
           .map(OutboxEntry.fromJson)
-          .where((e) => e.id.isNotEmpty && e.body.isNotEmpty)
+          .where(
+            (e) =>
+                e.id.isNotEmpty &&
+                (e.body.isNotEmpty || (e.mediaPath ?? '').isNotEmpty),
+          )
           .toList();
     } catch (_) {
       return const [];
@@ -161,11 +194,25 @@ class DmOutbox {
       '${DateTime.now().microsecondsSinceEpoch}-'
       '${_rng.nextInt(0x7fffffff).toRadixString(16)}';
 
+  /// Decodes an entry's `media_meta` JSON, or null when absent/corrupt.
+  static Map<String, dynamic>? decodeMeta(String? metaJson) {
+    if (metaJson == null || metaJson.isEmpty) return null;
+    try {
+      final v = jsonDecode(metaJson);
+      return v is Map ? Map<String, dynamic>.from(v) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Called BEFORE the send attempt — this is the "never lose on kill" step.
   static Future<OutboxEntry> enqueue({
     required String recipientUid,
     required String recipientUsername,
     required String body,
+    String kind = 'text',
+    String? mediaPath,
+    String? metaJson,
   }) async {
     await load();
     final entry = OutboxEntry(
@@ -174,6 +221,9 @@ class DmOutbox {
       recipientUsername: recipientUsername,
       body: body,
       createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      kind: kind,
+      mediaPath: mediaPath,
+      metaJson: metaJson,
     );
     entries.value = [...entries.value, entry];
     await _persist();

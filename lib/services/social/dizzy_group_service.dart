@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../cloud/cloud_client.dart';
 import '../errors/app_error_log.dart';
 import '../errors/app_log.dart';
+import 'chat_v2_service.dart';
 import 'dizzy_social_service.dart';
 
 /// A persistent group (chat + Watch Together cards). v1.3.6 Part G2.
@@ -74,6 +75,15 @@ class DizzyGroupMessage {
   final String? mediaRef;
   final DateTime createdAt;
 
+  /// Phase 2 durable truth (null on the old schema).
+  final DateTime? editedAt;
+  final DateTime? deletedAt;
+  final String? replyToId;
+  final String? replyPreview;
+
+  /// Phase 3 media facts (`w/h/bytes/thumb_path`, voice `duration_ms`).
+  final Map<String, dynamic>? mediaMeta;
+
   const DizzyGroupMessage({
     required this.id,
     required this.groupId,
@@ -83,7 +93,35 @@ class DizzyGroupMessage {
     required this.body,
     this.mediaRef,
     required this.createdAt,
+    this.editedAt,
+    this.deletedAt,
+    this.replyToId,
+    this.replyPreview,
+    this.mediaMeta,
   });
+
+  bool get isDeleted => deletedAt != null;
+
+  DizzyGroupMessage copyWith({
+    String? body,
+    DateTime? editedAt,
+    DateTime? deletedAt,
+    String? replyPreview,
+  }) => DizzyGroupMessage(
+    id: id,
+    groupId: groupId,
+    senderId: senderId,
+    clientMsgId: clientMsgId,
+    kind: kind,
+    body: body ?? this.body,
+    mediaRef: mediaRef,
+    createdAt: createdAt,
+    editedAt: editedAt ?? this.editedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
+    replyToId: replyToId,
+    replyPreview: replyPreview ?? this.replyPreview,
+    mediaMeta: mediaMeta,
+  );
 
   factory DizzyGroupMessage.fromJson(Map<String, dynamic> json) =>
       DizzyGroupMessage(
@@ -97,6 +135,13 @@ class DizzyGroupMessage {
         createdAt:
             DateTime.tryParse(json['created_at']?.toString() ?? '') ??
             DateTime.now(),
+        editedAt: DateTime.tryParse(json['edited_at']?.toString() ?? ''),
+        deletedAt: DateTime.tryParse(json['deleted_at']?.toString() ?? ''),
+        replyToId: json['reply_to_id']?.toString(),
+        replyPreview: json['reply_preview']?.toString(),
+        mediaMeta: json['media_meta'] is Map
+            ? Map<String, dynamic>.from(json['media_meta'] as Map)
+            : null,
       );
 }
 
@@ -174,6 +219,70 @@ class DizzyGroupService {
     }
   }
 
+  // ── Group admin (Phase 4) ─────────────────────────────────────────
+  // Rename/kick ride the existing RLS policies ("Owners update their
+  // groups", "Members leave or owners remove"); transfer needs the
+  // 20261212 RPC because the update policy pins owner_id to the caller.
+
+  /// Renames a group I own. The group name check is 1..60 chars server-side.
+  static Future<bool> renameGroup(String groupId, String name) async {
+    final clean = name.trim();
+    if (!CloudClient.isReady || groupId.isEmpty || clean.isEmpty) {
+      return false;
+    }
+    if (clean.length > 60) return false;
+    try {
+      await CloudClient.db
+          .from('group_threads')
+          .update({'name': clean})
+          .eq('group_id', groupId);
+      await refreshMyGroups();
+      return true;
+    } catch (e) {
+      AppLog.d('renameGroup: $e');
+      return false;
+    }
+  }
+
+  /// Removes a member (owner-led kick, or my own leave via [leaveGroup]).
+  static Future<bool> kickMember(String groupId, String userId) async {
+    if (!CloudClient.isReady || groupId.isEmpty || userId.isEmpty) {
+      return false;
+    }
+    try {
+      await CloudClient.db
+          .from('group_members')
+          .delete()
+          .eq('group_id', groupId)
+          .eq('user_id', userId);
+      return true;
+    } catch (e) {
+      AppLog.d('kickMember: $e');
+      return false;
+    }
+  }
+
+  /// Hands ownership to another member (20261212 RPC, atomic role swap).
+  static Future<bool> transferOwnership(
+    String groupId,
+    String newOwnerUid,
+  ) async {
+    if (!CloudClient.isReady || groupId.isEmpty || newOwnerUid.isEmpty) {
+      return false;
+    }
+    try {
+      await CloudClient.db.rpc(
+        'group_transfer_ownership',
+        params: {'p_group_id': groupId, 'p_new_owner': newOwnerUid},
+      );
+      await refreshMyGroups();
+      return true;
+    } catch (e) {
+      AppLog.d('transferOwnership: $e');
+      return false;
+    }
+  }
+
   // ── Listing & roster ─────────────────────────────────────────────
 
   /// Reloads [myGroups] (and my role per group) from the server.
@@ -230,16 +339,22 @@ class DizzyGroupService {
   // ── Chat ─────────────────────────────────────────────────────────
 
   /// Latest messages of a group, oldest first.
+  /// [before] is the keyset cursor for older-history pages (100x D8).
   static Future<List<DizzyGroupMessage>> loadMessages(
     String groupId, {
-    int limit = 100,
+    int limit = 50,
+    DateTime? before,
   }) async {
     if (!CloudClient.isReady || groupId.isEmpty) return const [];
     try {
-      final res = await CloudClient.db
+      var query = CloudClient.db
           .from('group_messages')
           .select()
-          .eq('group_id', groupId)
+          .eq('group_id', groupId);
+      if (before != null) {
+        query = query.lt('created_at', before.toUtc().toIso8601String());
+      }
+      final res = await query
           .order('created_at', ascending: false)
           .limit(limit);
       final rows = res
@@ -258,20 +373,59 @@ class DizzyGroupService {
     required String body,
     String kind = 'text',
     String? mediaRef,
+    String? replyToId,
+    String? replyPreview,
+    Map<String, dynamic>? mediaMeta,
   }) async {
     if (!CloudClient.isReady || groupId.isEmpty) return false;
     final myUid = await _myUid();
     if (myUid == null) return false;
 
     try {
-      await CloudClient.db.from('group_messages').insert({
+      final clientMsgId = const Uuid().v4();
+
+      // Phase 4: throttled send RPC (20261212) behind the chat flag. Hard
+      // refusals return false with no direct-insert fallback (that would
+      // bypass the throttle); null = RPC missing, fall through below.
+      if (ChatV2.enabled) {
+        final rpcResult = await ChatV2.trySendGroupRpc(
+          groupId: groupId,
+          clientMsgId: clientMsgId.toString(),
+          kind: kind,
+          body: body,
+          mediaRef: mediaRef,
+          replyToId: replyToId,
+          replyPreview: replyPreview,
+          mediaMeta: mediaMeta,
+        );
+        if (rpcResult != null) return rpcResult;
+      }
+
+      final payload = <String, dynamic>{
         'group_id': groupId,
         'sender_id': myUid,
-        'client_msg_id': const Uuid().v4(),
+        'client_msg_id': clientMsgId,
         'kind': kind,
         'body': body,
         'media_ref': mediaRef,
-      });
+      };
+      if (replyToId != null && replyToId.isNotEmpty) {
+        payload['reply_to_id'] = replyToId;
+        payload['reply_preview'] = replyPreview;
+      }
+      if (mediaMeta != null) payload['media_meta'] = mediaMeta;
+      try {
+        await CloudClient.db.from('group_messages').insert(payload);
+      } catch (e) {
+        // New client, old schema: send without reply/meta headers rather
+        // than failing the whole send (100x §9.1).
+        final hasReply = replyToId != null && replyToId.isNotEmpty;
+        if (!hasReply && mediaMeta == null) rethrow;
+        payload.remove('reply_to_id');
+        payload.remove('reply_preview');
+        payload.remove('media_meta');
+        await CloudClient.db.from('group_messages').insert(payload);
+      }
       return true;
     } catch (e) {
       AppLog.d('sendMessage: $e');
@@ -293,9 +447,11 @@ class DizzyGroupService {
   static RealtimeChannel? subscribeToMessages(
     String groupId, {
     required void Function(DizzyGroupMessage message) onMessage,
+    void Function(DizzyGroupMessage message)? onUpdate,
+    void Function(String messageId)? onDelete,
   }) {
     if (!CloudClient.isReady || groupId.isEmpty) return null;
-    return CloudClient.db
+    var channel = CloudClient.db
         .channel('public:group_messages:group_$groupId')
         .onPostgresChanges(
           event: PostgresChangeEvent.insert,
@@ -312,8 +468,42 @@ class DizzyGroupService {
               onMessage(DizzyGroupMessage.fromJson(row));
             }
           },
-        )
-        .subscribe();
+        );
+    if (onUpdate != null) {
+      channel = channel.onPostgresChanges(
+        event: PostgresChangeEvent.update,
+        schema: 'public',
+        table: 'group_messages',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'group_id',
+          value: groupId,
+        ),
+        callback: (payload) {
+          final row = payload.newRecord;
+          if (row.isNotEmpty) {
+            onUpdate(DizzyGroupMessage.fromJson(row));
+          }
+        },
+      );
+    }
+    if (onDelete != null) {
+      channel = channel.onPostgresChanges(
+        event: PostgresChangeEvent.delete,
+        schema: 'public',
+        table: 'group_messages',
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: 'group_id',
+          value: groupId,
+        ),
+        callback: (payload) {
+          final id = payload.oldRecord['id']?.toString() ?? '';
+          if (id.isNotEmpty) onDelete(id);
+        },
+      );
+    }
+    return channel.subscribe();
   }
 
   /// Realtime inserts for a member join (roster refresh).
