@@ -39,6 +39,50 @@ class UpdateStager {
   /// Static so the wire-up is unit-testable without a platform channel.
   static const String apkMime = 'application/vnd.android.package-archive';
 
+  /// Native pre-flight error codes -> user-facing failure classes.
+  static UpdateFailReason reasonForInstallError(String? code) {
+    switch (code) {
+      case 'DOWNGRADE_BLOCKED':
+        return UpdateFailReason.downgradeBlocked;
+      case 'INVALID_APK':
+      case 'WRONG_PACKAGE':
+      case 'SIGNATURE_MISMATCH':
+      case 'VERSION_MISMATCH':
+      case 'APK_MISSING':
+        return UpdateFailReason.incompatibleApk;
+      default:
+        return UpdateFailReason.installAbort;
+    }
+  }
+
+  /// Asks Android to read the APK's manifest: package id, versionCode,
+  /// versionName and signer, then applies the install gate.
+  ///
+  /// Returns null when the APK is safe to install; otherwise the reason.
+  /// Non-Android platforms have no such channel and always pass.
+  static Future<UpdateFailReason?> _probeStagedApk(
+    String path, {
+    required String version,
+  }) async {
+    if (kIsWeb || !Platform.isAndroid) return null;
+    try {
+      final info = await _installChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'inspectApk',
+        {'path': path, 'expectedVersion': version},
+      );
+      debugPrint('[UpdateStager] staged APK ok: $info');
+      return null;
+    } on PlatformException catch (e) {
+      debugPrint('[UpdateStager] staged APK rejected: ${e.code} ${e.message} ${e.details}');
+      return reasonForInstallError(e.code);
+    } catch (e) {
+      // Channel unavailable (tests, odd OEM builds): never block an update on
+      // a probe that could not run. The native install gate still applies.
+      debugPrint('[UpdateStager] staged APK probe skipped: $e');
+      return null;
+    }
+  }
+
   static Future<bool> isOnWifi() async {
     try {
       final results = await Connectivity().checkConnectivity();
@@ -77,6 +121,16 @@ class UpdateStager {
     void Function(double progress)? onProgress,
     bool requireWifi = false,
   }) async {
+    // `done`/`installing`/`ready` are terminal for canTransition, so a
+    // NEW version could never stage again: the download ran but the
+    // state machine refused it and the Hub row stayed hidden.
+    final current = UpdateStateMachine.state.value;
+    if (current == UpdateRunState.done ||
+        current == UpdateRunState.installing ||
+        current == UpdateRunState.ready) {
+      await UpdateStateMachine.set(UpdateRunState.idle);
+    }
+
     if (requireWifi && !await isOnWifi()) {
       await UpdateStateMachine.set(
         UpdateRunState.failed,
@@ -94,8 +148,22 @@ class UpdateStager {
 
     try {
       final dir = await _stageDir();
+      // Drop partials left by a killed attempt (never a live one).
+      try {
+        final cutoff = DateTime.now().subtract(const Duration(hours: 1));
+        await for (final e in dir.list()) {
+          if (e is File && e.path.endsWith('.part')) {
+            final st = await e.stat();
+            if (st.modified.isBefore(cutoff)) await e.delete();
+          }
+        }
+      } catch (_) {}
       final out = File('${dir.path}/Dizzy_$version.apk');
-      final partial = File('${out.path}.part');
+      // Unique per attempt: a manual tap can race the silent stager, and two
+      // writers on one `.part` file corrupt both downloads.
+      final partial = File(
+        '${out.path}.${DateTime.now().microsecondsSinceEpoch}.part',
+      );
 
       final client = HttpClient();
       try {
@@ -146,6 +214,26 @@ class UpdateStager {
 
         await promoteFile(partial, out.path);
 
+        // Native pre-flight. An APK whose versionCode is not newer than the
+        // installed one can never install — Android rejects it with
+        // INSTALL_FAILED_VERSION_DOWNGRADE and the installer only says
+        // "package not valid". Catching it here means the Hub never claims
+        // "Update ready" for a file that cannot install, and the bad file is
+        // deleted so a retry downloads again instead of retrying the same
+        // broken bytes.
+        final rejected = await _probeStagedApk(out.path, version: version);
+        if (rejected != null) {
+          try {
+            if (await out.exists()) await out.delete();
+          } catch (_) {}
+          await UpdateStateMachine.set(
+            UpdateRunState.failed,
+            version: version,
+            failReason: rejected,
+          );
+          return null;
+        }
+
         await UpdateStateMachine.set(
           UpdateRunState.ready,
           progressValue: 1,
@@ -178,6 +266,11 @@ class UpdateStager {
   /// Hands the staged file to the system installer. The native side resolves
   /// it through the OTA FileProvider (already in the manifest) with a read
   /// grant, so no new permission is introduced.
+  ///
+  /// The native side re-runs the pre-flight (package id, signer, versionCode,
+  /// versionName) so an install is refused even if the file was swapped after
+  /// staging. A refused file is deleted: retrying must download, not replay
+  /// the same broken bytes.
   static Future<bool> installApk(String path) async {
     if (!File(path).existsSync()) {
       await UpdateStateMachine.set(
@@ -190,6 +283,7 @@ class UpdateStager {
       await UpdateStateMachine.set(UpdateRunState.installing);
       final ok = await _installChannel.invokeMethod<bool>('installApk', {
         'path': path,
+        'expectedVersion': UpdateStateMachine.targetVersion,
       });
       if (ok == true) {
         // Handed off — the system installer owns it from here. Recorded as
@@ -204,9 +298,19 @@ class UpdateStager {
       return ok == true;
     } on PlatformException catch (e) {
       debugPrint('[UpdateStager] install failed: $e');
+      final reason = e.code == 'PERMISSION_REQUIRED'
+          ? UpdateFailReason.installPermission
+          : reasonForInstallError(e.code);
+      if (reason == UpdateFailReason.downgradeBlocked ||
+          reason == UpdateFailReason.incompatibleApk) {
+        try {
+          final f = File(path);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
       await UpdateStateMachine.set(
         UpdateRunState.failed,
-        failReason: UpdateFailReason.installAbort,
+        failReason: reason,
       );
       return false;
     }

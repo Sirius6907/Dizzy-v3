@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:dizzy/services/updater/update_policy.dart';
+import 'package:dizzy/services/updater/update_stager.dart';
 import 'package:dizzy/services/updater/update_state_machine.dart';
 import 'package:dizzy/services/updater/app_updater_service.dart';
 
@@ -336,5 +337,79 @@ void main() {
         expect(picked?['name'], 'Dizzy-v1.2.0-arm64-v8a.apk');
       },
     );
+  });
+
+  // v1.3.9 shipped an arm64 asset that had been replaced out-of-band with a
+  // non-split build (versionCode 1041 vs the installed 3040). Android refused
+  // it with INSTALL_FAILED_VERSION_DOWNGRADE and the installer only said
+  // "package not valid". The native pre-flight now reports a precise code and
+  // these tests pin the mapping so a future edit cannot quietly regress it.
+  group('native install pre-flight mapping (v1.3.9 regression)', () {
+    test('downgrade has its own class, not a generic abort', () {
+      expect(
+        UpdateStager.reasonForInstallError('DOWNGRADE_BLOCKED'),
+        UpdateFailReason.downgradeBlocked,
+      );
+    });
+
+    test('every unusable-APK code maps to incompatibleApk', () {
+      for (final code in [
+        'INVALID_APK',
+        'WRONG_PACKAGE',
+        'SIGNATURE_MISMATCH',
+        'VERSION_MISMATCH',
+        'APK_MISSING',
+      ]) {
+        expect(
+          UpdateStager.reasonForInstallError(code),
+          UpdateFailReason.incompatibleApk,
+          reason: '$code must not be reported as a cancelled install',
+        );
+      }
+    });
+
+    test('unknown / null codes stay a plain install abort', () {
+      expect(
+        UpdateStager.reasonForInstallError(null),
+        UpdateFailReason.installAbort,
+      );
+      expect(
+        UpdateStager.reasonForInstallError('SOMETHING_NEW'),
+        UpdateFailReason.installAbort,
+      );
+    });
+
+    test('every failure class has non-empty copy', () {
+      for (final reason in UpdateFailReason.values) {
+        expect(
+          reason.userMessage.trim(),
+          isNotEmpty,
+          reason: '$reason has no copy',
+        );
+      }
+    });
+
+    test('specific failures never share the generic fallback copy', () {
+      final generic = UpdateFailReason.installAbort.userMessage;
+      for (final reason in [
+        UpdateFailReason.checksumFail,
+        UpdateFailReason.installPermission,
+        UpdateFailReason.wifiBlocked,
+        UpdateFailReason.downgradeBlocked,
+        UpdateFailReason.incompatibleApk,
+      ]) {
+        expect(
+          reason.userMessage,
+          isNot(generic),
+          reason: '$reason must explain itself, not fall back to "did not finish"',
+        );
+      }
+    });
+
+    test('downgrade copy names the cause, not a generic failure', () {
+      final text = UpdateFailReason.downgradeBlocked.userMessage;
+      expect(text.toLowerCase(), contains('older'));
+      expect(text.toLowerCase(), isNot(contains('did not finish')));
+    });
   });
 }

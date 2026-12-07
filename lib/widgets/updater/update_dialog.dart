@@ -7,12 +7,13 @@ import 'package:dizzy/design/prism_shadows.dart';
 import 'package:dizzy/design/prism_tokens.dart';
 import '../../services/theme/app_theme_service.dart';
 import 'package:http/http.dart' as http;
-import 'package:ota_update/ota_update.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../services/updater/app_updater_service.dart';
+import '../../services/updater/update_state_machine.dart';
+import '../../services/updater/update_stager.dart';
 
 class UpdateDialog extends StatefulWidget {
   final UpdateInfo updateInfo;
@@ -449,82 +450,52 @@ class _UpdateDialogState extends State<UpdateDialog> {
     });
 
     try {
-      OtaUpdate()
-          .execute(
-            widget.updateInfo.downloadUrl,
-            destinationFilename: 'Dizzy_${widget.updateInfo.latestVersion}.apk',
-            // GitHub asset digest — plugin aborts with CHECKSUM_ERROR on a
-            // truncated/corrupt download instead of launching the installer.
-            sha256checksum: widget.updateInfo.sha256,
-          )
-          .listen(
-            (OtaEvent event) {
-              if (mounted) {
-                setState(() {
-                  switch (event.status) {
-                    case OtaStatus.DOWNLOADING:
-                      final value = event.value;
-                      if (value != null) {
-                        final numVal = num.tryParse(value.toString()) ?? 0;
-                        _downloadProgress = (numVal / 100.0).clamp(0.0, 1.0);
-                      }
-                      break;
-                    case OtaStatus.INSTALLING:
-                      _downloadProgress = 1.0;
-                      WakelockPlus.disable();
-                      break;
-                    case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
-                      _isDownloading = false;
-                      WakelockPlus.disable();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Please enable "Install unknown apps" permission for Dizzy in Android settings.',
-                          ),
-                          duration: Duration(seconds: 5),
-                          backgroundColor: Colors.orange,
-                        ),
-                      );
-                      Navigator.of(context).pop();
-                      break;
-                    case OtaStatus.ALREADY_RUNNING_ERROR:
-                      _failUpdate(
-                        'Another update is already running. Please wait a moment and try again.',
-                      );
-                      break;
-                    case OtaStatus.INTERNAL_ERROR:
-                      _failUpdate(
-                        'Something went wrong while updating. Please try again.',
-                      );
-                      break;
-                    case OtaStatus.DOWNLOAD_ERROR:
-                      _failUpdate(
-                        'Download failed. Please check your internet connection and try again.',
-                      );
-                      break;
-                    case OtaStatus.CHECKSUM_ERROR:
-                      _failUpdate(
-                        'The download came out damaged. Please try updating again.',
-                      );
-                      break;
-                    default:
-                      break;
-                  }
-                });
-              }
-            },
-            onError: (error) {
-              debugPrint('[UpdateDialog] OTA stream error: $error');
-              _failUpdate(
-                'Download failed. Please check your internet connection and try again.',
-              );
-            },
-          );
+      // Download through the app's own staged path: it verifies the GitHub
+      // sha256 BEFORE the installer sees the file and reports a real result.
+      // The old ota_update flow used the deprecated ACTION_INSTALL_PACKAGE
+      // intent, never reported the handoff, and left this dialog pinned at
+      // 100% with its buttons hidden.
+      final path = await UpdateStager.stage(
+        widget.updateInfo.downloadUrl,
+        widget.updateInfo.latestVersion,
+        expectedSha256: widget.updateInfo.sha256,
+        onProgress: (p) {
+          if (mounted) setState(() => _downloadProgress = p);
+        },
+      );
+      if (!mounted) return;
+
+      if (path == null) {
+        WakelockPlus.disable();
+        _failUpdate(_stageFailureText(UpdateStateMachine.reason));
+        return;
+      }
+
+      final started = await UpdateStager.installApk(path);
+      if (!mounted) return;
+      WakelockPlus.disable();
+
+      if (started) {
+        setState(() => _isDownloading = false);
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Downloaded. Follow the prompt to finish updating.'),
+            duration: Duration(seconds: 6),
+          ),
+        );
+        return;
+      }
+
+      _failUpdate(_stageFailureText(UpdateStateMachine.reason));
     } catch (e) {
-      debugPrint('[UpdateDialog] OTA execute error: $e');
+      debugPrint('[UpdateDialog] update failed: $e');
+      WakelockPlus.disable();
       _failUpdate('Something went wrong while updating. Please try again.');
     }
   }
+
+  String _stageFailureText(UpdateFailReason reason) => reason.userMessage;
 
   Future<void> _downloadAndInstallDesktop() async {
     WakelockPlus.enable();

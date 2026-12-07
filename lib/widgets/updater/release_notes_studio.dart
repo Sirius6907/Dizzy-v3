@@ -1,8 +1,13 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:dizzy/design/dizzy_tactile.dart';
 
 import '../../services/theme/app_theme_service.dart';
 import '../../services/updater/app_updater_service.dart';
+import '../../services/updater/update_stager.dart';
+import '../../services/updater/update_state_machine.dart';
 
 /// UX10 — Release Notes Studio: beautiful "What's New" modal.
 ///
@@ -65,6 +70,33 @@ class _ReleaseNotesStudioState extends State<ReleaseNotesStudio> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      // Android updates in place: verified download, then the system
+      // installer. Other platforms keep the download page.
+      if (!kIsWeb && Platform.isAndroid) {
+        final path = await UpdateStager.stage(
+          widget.updateInfo.downloadUrl,
+          widget.updateInfo.latestVersion,
+          expectedSha256: widget.updateInfo.sha256,
+        );
+        if (path != null) {
+          final started = await UpdateStager.installApk(path);
+          if (started && mounted) {
+            Navigator.of(context).pop();
+            return;
+          }
+        }
+        // Staging or the native pre-flight refused the file. Say why before
+        // falling back to the release page, otherwise this sheet just
+        // vanishes and a browser opens with no explanation.
+        if (mounted && UpdateStateMachine.reason != UpdateFailReason.none) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(
+              content: Text(UpdateStateMachine.reason.userMessage),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
       await AppUpdaterService().openDownloadPage(widget.updateInfo.downloadUrl);
     } finally {
       if (mounted) setState(() => _busy = false);

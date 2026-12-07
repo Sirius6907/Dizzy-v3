@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../cloud/remote_config_service.dart';
 import '../device/device_identity_v2.dart';
+import 'android_abi.dart';
 import 'update_policy.dart';
 
 class AppUpdaterService {
@@ -36,6 +37,11 @@ class AppUpdaterService {
     'com.sirius6907.dizzyv3/signing',
   );
 
+  /// Device ABI channel: Build.SUPPORTED_ABIS, best ABI first.
+  static const MethodChannel _deviceChannel = MethodChannel(
+    'com.sirius6907.dizzyv3/device',
+  );
+
   /// Release-key fingerprint (CN=Sirius) — every release since v1.1.7.
   static const String releaseCertSha256 =
       'c513faef1906c5d67f01f7ff27946d52fe727773e72324e294c58de5711a1974';
@@ -56,6 +62,27 @@ class AppUpdaterService {
       return null;
     }
   }
+
+  /// The PHONE's supported ABIs (best first), or an empty list when
+  /// the native channel is unavailable.
+  static Future<List<String>> deviceAbis() async {
+    try {
+      final list = await _deviceChannel.invokeMethod<List<dynamic>>(
+        'getSupportedAbis',
+      );
+      if (list != null && list.isNotEmpty) {
+        return [for (final a in list) a.toString().toLowerCase()];
+      }
+    } catch (e) {
+      debugPrint('[AppUpdaterService] device ABI lookup failed: $e');
+    }
+    return const <String>[];
+  }
+
+  /// Device ABIs -> release-asset keywords (see android_abi.dart).
+  @visibleForTesting
+  static List<String> archKeywordsForAbis(List<String> abis) =>
+      androidArchKeywords(abis);
 
   static Future<void> dismissVersion(String version) async {
     try {
@@ -173,8 +200,10 @@ class AppUpdaterService {
           // Android only accepts updates signed with the SAME key, so serving
           // the matching variant is what lets every old install keep updating.
           String? cert;
+          List<String> deviceAbis = const [];
           if (!kIsWeb && Platform.isAndroid) {
             cert = await installedCertSha256();
+            deviceAbis = await AppUpdaterService.deviceAbis();
           }
           final legacyChannel = cert == legacyCertSha256;
           if (legacyChannel) {
@@ -186,6 +215,7 @@ class AppUpdaterService {
           final downloadUrl = _findAssetForPlatform(
             assets,
             legacyChannel: legacyChannel,
+            deviceAbis: deviceAbis,
           );
 
           // sha256 of the chosen asset (GitHub asset "digest") — handed to
@@ -224,7 +254,11 @@ class AppUpdaterService {
   }
 
   /// Detects the current CPU architecture and finds the matching release asset.
-  String? _findAssetForPlatform(List assets, {bool legacyChannel = false}) {
+  String? _findAssetForPlatform(
+    List assets, {
+    bool legacyChannel = false,
+    List<String> deviceAbis = const [],
+  }) {
     if (kIsWeb) return null;
 
     Abi? abi;
@@ -236,7 +270,12 @@ class AppUpdaterService {
     }
 
     if (Platform.isAndroid) {
-      return _findAndroidAsset(assets, abi, legacyChannel: legacyChannel);
+      return _findAndroidAsset(
+        assets,
+        abi,
+        legacyChannel: legacyChannel,
+        deviceAbis: deviceAbis,
+      );
     } else if (Platform.isWindows) {
       return _findWindowsAsset(assets, abi);
     } else if (Platform.isLinux) {
@@ -354,33 +393,22 @@ class AppUpdaterService {
     return apks.first;
   }
 
-  /// Android: match arm64-v8a, armeabi-v7a, x86_64, or fall back to universal
+  /// Android: prefer the PHONE's ABI (Build.SUPPORTED_ABIS), then the
+  /// running VM's ABI, then arm64 as a sane default.
   String? _findAndroidAsset(
     List assets,
     Abi? abi, {
     bool legacyChannel = false,
+    List<String> deviceAbis = const [],
   }) {
-    // Determine architecture keywords to search for
-    List<String> archKeywords = [];
-    if (abi == Abi.androidArm64) {
-      archKeywords = ['arm64-v8a', 'arm64_v8a', 'arm64', 'v8a', 'aarch64'];
-    } else if (abi == Abi.androidArm) {
-      archKeywords = [
-        'armeabi-v7a',
-        'armeabi_v7a',
-        'armeabi',
-        'v7a',
-        'armv7',
-        'arm-v7a',
-      ];
-    } else if (abi == Abi.androidX64) {
-      archKeywords = ['x86_64', 'x86-64', 'x64'];
-    } else if (abi == Abi.androidIA32) {
-      archKeywords = ['x86', 'x86_32', 'ia32'];
-    } else {
-      // Default to arm64-v8a on modern Android if ABI couldn't be determined
-      archKeywords = ['arm64-v8a', 'arm64', 'v8a'];
-    }
+    final fromDevice = androidArchKeywords(deviceAbis);
+    final archKeywords = fromDevice.isNotEmpty
+        ? fromDevice
+        : _archKeywordsForAbi(abi);
+    debugPrint(
+      '[AppUpdaterService] device ABIs=$deviceAbis vm ABI=$abi '
+      '-> keywords=$archKeywords',
+    );
 
     final match = pickAndroidAsset(
       assets,
@@ -388,6 +416,28 @@ class AppUpdaterService {
       legacyChannel: legacyChannel,
     );
     return match?['browser_download_url'];
+  }
+
+  /// Fallback when the native ABI list is unavailable: the VM's ABI.
+  ///
+  /// Routed through [androidArchKeywords] so the keyword tables live in one
+  /// place and cannot drift from the device path.
+  List<String> _archKeywordsForAbi(Abi? abi) {
+    final List<String> fromAbi;
+    if (abi == Abi.androidArm64) {
+      fromAbi = androidArchKeywords(const ['arm64-v8a']);
+    } else if (abi == Abi.androidArm) {
+      fromAbi = androidArchKeywords(const ['armeabi-v7a']);
+    } else if (abi == Abi.androidX64) {
+      fromAbi = androidArchKeywords(const ['x86_64']);
+    } else if (abi == Abi.androidIA32) {
+      fromAbi = androidArchKeywords(const ['x86']);
+    } else {
+      fromAbi = const [];
+    }
+    return fromAbi.isNotEmpty
+        ? fromAbi
+        : androidArchKeywords(const ['arm64-v8a']);
   }
 
   /// Windows: match x64 or arm64 installer (.exe prioritized over .zip)

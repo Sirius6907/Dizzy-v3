@@ -150,6 +150,108 @@ void main() {
     });
   });
 
+  // The reported bug: a phone that is arm64 but was running a 32-bit build
+  // has Abi.current() == androidArm, so the updater served the v7a APK.
+  group('device ABI mapping (arm64 phone must not get v7a)', () {
+    test('arm64 wins even when the list starts with v7a', () {
+      expect(
+        AppUpdaterService.archKeywordsForAbis(
+          ['armeabi-v7a', 'arm64-v8a'],
+        ).first,
+        'arm64-v8a',
+      );
+    });
+
+    test('64-bit phone list maps to arm64', () {
+      expect(
+        AppUpdaterService.archKeywordsForAbis(
+          ['arm64-v8a', 'armeabi-v7a', 'armeabi'],
+        ),
+        contains('arm64-v8a'),
+      );
+    });
+
+    test('32-bit-only device maps to v7a', () {
+      expect(
+        AppUpdaterService.archKeywordsForAbis(['armeabi-v7a', 'armeabi']).first,
+        'armeabi-v7a',
+      );
+    });
+
+    test('x86_64 emulator maps to the x64 asset', () {
+      expect(
+        AppUpdaterService.archKeywordsForAbis(['x86_64', 'x86']).first,
+        'x86_64',
+      );
+    });
+
+    // Regression (v1.3.9 retest): an x86_64 device that ALSO lists arm64-v8a
+    // for ARM translation (emulators, some Chromebooks) must get its native
+    // build. Hoisting arm64 over the device's preferred ABI downloaded the
+    // arm64 split (versionCode 3041) onto an x86_64 install (5040), which
+    // Android rejects as INSTALL_FAILED_VERSION_DOWNGRADE.
+    test('x86_64 device listing arm64 translation maps to x86_64', () {
+      expect(
+        AppUpdaterService.archKeywordsForAbis(['x86_64', 'arm64-v8a']).first,
+        'x86_64',
+      );
+    });
+
+    test('x86_64 device picks the x86_64 APK, not the arm64 one', () {
+      final picked = AppUpdaterService.pickAndroidAsset(
+        assets,
+        archKeywords: AppUpdaterService.archKeywordsForAbis(
+          const ['x86_64', 'arm64-v8a'],
+        ),
+        legacyChannel: false,
+      );
+      expect(picked?['name'], 'Dizzy-v3-x86_64.apk');
+    });
+
+    test('x86_64 legacy install still gets the legacy x64 APK', () {
+      final picked = AppUpdaterService.pickAndroidAsset(
+        assets,
+        archKeywords: AppUpdaterService.archKeywordsForAbis(
+          const ['x86_64', 'arm64-v8a'],
+        ),
+        legacyChannel: true,
+      );
+      expect(picked?['name'], 'Dizzy-v3-legacy-x64.apk');
+    });
+
+    test('preferred ABI falls through to other families in device order', () {
+      // A release without an x86_64 split must not dead-end on the fat
+      // Universal APK when the device also supports arm64.
+      final noX64 = assets
+          .where((a) => !(a['name'] as String).contains('x86_64'))
+          .toList();
+      final picked = AppUpdaterService.pickAndroidAsset(
+        noX64,
+        archKeywords: AppUpdaterService.archKeywordsForAbis(
+          const ['x86_64', 'arm64-v8a'],
+        ),
+        legacyChannel: false,
+      );
+      expect(picked?['name'], 'Dizzy-v3-arm64-v8a.apk');
+    });
+
+    test('unknown/empty list falls back to the VM ABI path', () {
+      expect(AppUpdaterService.archKeywordsForAbis(const []), isEmpty);
+      expect(AppUpdaterService.archKeywordsForAbis(const ['mips']), isEmpty);
+    });
+
+    test('an arm64 phone picks the arm64 APK', () {
+      final picked = AppUpdaterService.pickAndroidAsset(
+        assets,
+        archKeywords: AppUpdaterService.archKeywordsForAbis(
+          const ['arm64-v8a', 'armeabi-v7a'],
+        ),
+        legacyChannel: false,
+      );
+      expect(picked?['name'], 'Dizzy-v3-arm64-v8a.apk');
+    });
+  });
+
   // ─── Pre-1.4.0 apps (v1.1.3–v1.3.0) ship the OLD picker: an unfiltered
   // keyword loop over every .apk asset. Those installs must keep landing on the
   // NORMAL (release-key) APK deterministically — otherwise a release-key phone

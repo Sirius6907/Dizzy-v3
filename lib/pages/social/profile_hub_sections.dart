@@ -506,6 +506,15 @@ class _ProfileHubSectionsState extends State<ProfileHubSections> {
         return 'The file came out damaged — tap to download it again.';
       case UpdateFailReason.installAbort:
         return 'The install was cancelled.';
+      case UpdateFailReason.installPermission:
+        return 'Allow "Install unknown apps" for Dizzy, then tap Try again.';
+      case UpdateFailReason.downgradeBlocked:
+        return 'This update would install an older build than the one you '
+            'have, so Android blocked it. The release is being fixed — '
+            'try again later.';
+      case UpdateFailReason.incompatibleApk:
+        return 'The downloaded file does not match this app, so it was not '
+            'installed. Try again in a few minutes.';
       case UpdateFailReason.wifiBlocked:
         return 'Waiting for Wi-Fi (you turned on Wi-Fi-only downloads).';
       case UpdateFailReason.downloadFail:

@@ -18,6 +18,49 @@ enum UpdateFailReason {
   checksumFail,
   installAbort,
   wifiBlocked,
+
+  /// Android blocked the install: "Install unknown apps" is off.
+  installPermission,
+
+  /// The downloaded APK's versionCode is not newer than the installed one.
+  /// Android refuses that with INSTALL_FAILED_VERSION_DOWNGRADE; a release
+  /// asset that was replaced out-of-band (v1.3.9 arm64, code 1041 vs 3040)
+  /// is the classic cause. Caught before the installer is opened.
+  downgradeBlocked,
+
+  /// The downloaded APK cannot be installed at all: wrong package id, signed
+  /// with another key, or a versionName that does not match the release.
+  incompatibleApk,
+}
+
+/// Human copy for a failed update run.
+///
+/// Every surface that reports a failure reads this one place, so the wording
+/// can never drift between the dialog, the Hub row and the release-notes sheet.
+extension UpdateFailReasonMessage on UpdateFailReason {
+  String get userMessage {
+    switch (this) {
+      case UpdateFailReason.checksumFail:
+        return 'The download came out damaged. Please try updating again.';
+      case UpdateFailReason.installPermission:
+        return 'Allow "Install unknown apps" for Dizzy in Android settings, '
+            'then tap Update again.';
+      case UpdateFailReason.wifiBlocked:
+        return 'Waiting for Wi-Fi. Turn off Wi-Fi-only downloads or connect '
+            'to Wi-Fi.';
+      case UpdateFailReason.downgradeBlocked:
+        return 'This update would install an older build than the one you '
+            'have, so Android blocked it. The release is being fixed — '
+            'please try again later.';
+      case UpdateFailReason.incompatibleApk:
+        return 'The downloaded file does not match this app, so it was not '
+            'installed. Please try again in a few minutes.';
+      case UpdateFailReason.installAbort:
+      case UpdateFailReason.downloadFail:
+      case UpdateFailReason.none:
+        return 'The update did not finish. Please try again.';
+    }
+  }
 }
 
 class UpdateStateMachine {

@@ -1,0 +1,123 @@
+# Handoff - updater asset integrity guard
+
+Status: code fix is in the working tree, **uncommitted by rule**. Branch
+`prism/v2-reskin`, HEAD `506370e0`. Read section 6 before touching anything.
+
+This file exists so the next agent does not have to re-derive the diagnosis,
+and does not accidentally revert, commit, or clean up work that is not theirs.
+
+---
+
+## 1. What was actually broken
+
+Not the updater logic. A release asset was clobbered by hand.
+
+- CI for v1.3.9 built correct split APKs: arm64 `3041`, armeabi-v7a `2041`,
+  x86_64 `5041`, Universal `1041`.
+- On 2026-12-04 00:09Z `Dizzy-v3-arm64-v8a.apk` on the GitHub release was
+  replaced with a **non-split** build carrying versionCode `1041`.
+- Effect on users: arm64 phones (2041 installed) downloaded a `1041` APK.
+  Android refused it as a downgrade. Clients older than the new guard show a
+  generic "update did not finish"; nothing was corrupted.
+- Effect on the website: the picker and the `dl` function were correct. They
+  redirect to the same release asset, so arm64 web downloads were broken by the
+  same bad file.
+
+## 2. Production state (already changed, before this handoff)
+
+One authorized action: the arm64 asset was restored from the CI artifact.
+
+- Size 64,745,638 bytes
+- sha256 `c8c0bf4d858a0f121a73a0e173701ad598b8ba952c8d21daab8c7fb6d2e9c17b`
+- All 8 APK assets on the v1.3.9 release are now byte-identical to CI output.
+
+No release edit, no new tag, no push campaign, no remote_config change.
+
+## 3. Code changes in the working tree
+
+Tracked, modified:
+
+| File | Change |
+|---|---|
+| `android/app/src/main/kotlin/com/sirius6907/dizzyv3/MainActivity.kt` | Native pre-flight: `probeApk`, `checkApk`, `sha256Hex`, `selfCertSha256`, `installedVersionCode`. `installApk` takes `expectedVersion` and returns `INVALID_APK`, `WRONG_PACKAGE`, `SIGNATURE_MISMATCH`, `DOWNGRADE_BLOCKED`, `VERSION_MISMATCH`. |
+| `lib/services/updater/app_updater_service.dart` | `pickAndroidAsset` / `_findAndroidAsset`; `_archKeywordsForAbi` now delegates to `androidArchKeywords`. |
+| `lib/services/updater/update_stager.dart` | `_probeStagedApk` gate before the state machine reaches `ready`; `reasonForInstallError`. |
+| `lib/services/updater/update_state_machine.dart` | New `UpdateFailReason` values and their user copy. |
+| `lib/widgets/updater/update_dialog.dart` | Surfaces the new failure reasons. |
+| `lib/widgets/updater/release_notes_studio.dart` | Same copy path. |
+| `lib/pages/social/profile_hub_sections.dart` | Same copy path. |
+| `test/update_pipeline_test.dart` | Guard-mapping tests. |
+| `test/updater_asset_selection_test.dart` | Asset-picker contract plus 4 hybrid-ABI regressions. |
+
+Untracked, new, **required**:
+
+- `lib/services/updater/android_abi.dart` - `androidArchKeywords` with
+  `_familyFor` / `_keywordsForFamily`.
+
+`android_abi.dart` is untracked. If anyone runs `git clean`, or checks out a
+clean tree, the fix disappears. Do not clean this repo.
+
+### Why the ABI change was needed
+
+The emulator reports `ro.product.cpu.abilist = x86_64,arm64-v8a`. The old
+arm64-first scan made it download the arm64 split on an x86_64 device. The new
+mapping follows `SUPPORTED_ABIS` device order, with one promotion: arm64-v8a
+still beats 32-bit armeabi-v7a.
+
+## 4. Verification evidence
+
+- Targeted suites: 49/49 pass (`test/updater_asset_selection_test.dart`,
+  `test/update_pipeline_test.dart`).
+- `flutter analyze --no-pub`: clean on all touched files.
+- Emulator proof that the guard fires (x86_64, 5040 installed, bad 1041 asset
+  staged):
+
+  ```
+  [UpdateStager] staged APK rejected: DOWNGRADE_BLOCKED version_code_downgrade
+  {apkVersionCode: 3041, installedVersionCode: 5040, apkVersionName: 1.3.9}
+  ```
+
+- Full suite (`flutter test --no-pub`, 2026-12-07): 1968 passed, 29 skipped,
+  0 failed. `All tests passed.`
+
+## 5. Limits of the fix
+
+- The shipped v1.3.9 build does **not** contain the guard or the ABI fix. Users
+  on 1.3.9 still get the old silent failure if an asset is bad again. Shipping
+  the guard needs a new version and a new release.
+- No cross-ABI auto-fallback by design: a rejected APK is deleted, the retry
+  re-downloads. Do not add a fallback chain for an impossible state.
+- `installAbort`, `downloadFail` and `none` intentionally share one generic
+  "did not finish" message. That is not a bug.
+- Split versionCode mapping: base +1000 (v7a), +2000 (arm64-v8a), +4000
+  (x86_64). `1.3.9+1041` is 2041 / 3041 / 5041.
+
+## 6. Rules that carry over (do not relitigate)
+
+From `RELEASE_CHECKLIST.md` and the coworker briefs:
+
+1. No `git commit`, push, tag, release, or deploy without the owner's explicit
+   go-ahead for that action.
+2. Do not `git add`, `git stash`, `git checkout --`, `git clean`, or
+   `git reset`. Leave other agents' work alone.
+3. Not mine, do not touch, delete, move, or add:
+   `.shotreview*`, `.probe/`, `scripts/probe/`, `tool/verify/brave_*.dart`,
+   `tool/verify/cdp.dart`, `assets/new_screenshots/`, `installer/windows/Output/`,
+   `OPENCODE_*.md`, `coworker-dizzy-report.md`, `docs/qa/prompt-*.md`.
+4. Do not edit `tool/verify/brave_smoke.dart` (owner-owned).
+5. Frozen: `_selectionWindow` = 1200 ms, `min_app_version` = 1.3.7,
+   `force_after` = 2026-11-29T00:00:00Z, the media_kit fork pin.
+6. Docs and SQL comments are ASCII, English. Code is English.
+7. `flutter` is not on PATH. Use `C:\Users\opcha\flutter\bin\flutter.bat`.
+8. No secrets in docs, code, commits, or chat. Do not print `.env`,
+   `google-services.json`, or the keystore.
+9. Do not `adb uninstall` or clear app data without asking.
+
+## 7. Open owner decisions
+
+- Ship the guard as the next version (for example 1.3.10)? Not started. Needs an
+  explicit go-ahead, a version bump, a clean build, and a release.
+- Post-publish asset verification in CI: `build.yml` verifies certs and the
+  `MIN_VERSION_CODE` floor before upload, but nothing re-checks live release
+  assets against CI output after publishing. That gap is how the bad asset went
+  unnoticed. Fixing it is a workflow change, not started, needs a go-ahead.
