@@ -123,7 +123,7 @@ function show(name) {
   if (meta) { $('pageTitle').textContent = meta[0]; $('pageSub').textContent = meta[1]; }
   closeNav();
   if (name === 'rooms') loadRooms();
-  if (name === 'moderation') { loadRooms(true); loadUserReports(); loadAppeals(); }
+  if (name === 'moderation') { loadRooms(true); loadUserReports(); loadDmRequests(); loadSocialProfiles(); loadPushKinds(); loadAppeals(); }
   if (name === 'scrapers') loadScrapers();
   if (name === 'overview') startOverviewLive(); else stopOverviewLive();
   if (name === 'users') { loadUsers(); loadDevices(); loadOrphans(); startFleetLive(); } else stopFleetLive();
@@ -153,6 +153,9 @@ const RT_MAP = {
   devices: ['overview', 'users'],
   device_logs: ['devicelogs'],
   user_reports: ['moderation'],
+  dm_requests: ['moderation'],
+  social_profiles: ['moderation'],
+  social_push_guard: ['moderation'],
   ban_appeals: ['moderation'],
   room_reports: ['rooms'],
   support_tickets: ['support'],
@@ -169,7 +172,7 @@ const RT_LOADERS = {
   overview: () => loadUsage(),
   users: () => { loadFleetLive(); loadDevices(); loadOrphans(); loadIdentity(); },
   devicelogs: () => loadDeviceLogs(),
-  moderation: () => { loadUserReports(); loadAppeals(); },
+  moderation: () => { loadUserReports(); loadDmRequests(); loadSocialProfiles(); loadPushKinds(); loadAppeals(); },
   rooms: () => loadRooms(),
   support: () => { loadTickets(); loadSupportStats(); loadSupportAnswers(); },
   push: () => { loadAnn(); loadPushLog(); loadPushAudience(); loadPushEvents(); },
@@ -1656,6 +1659,121 @@ async function dismissReports(userId) {
     await rpc('admin_dismiss_user_reports', { p_target_id: userId });
     toast('Reports dismissed ✓', 'ok'); loadUserReports();
   } catch (e) { toast('Dismiss failed: ' + e.message, 'err'); }
+}
+
+// ── Phase 5: message requests ──
+// dm_requests is participant-only under RLS; admin_dm_requests is the reader.
+let DM_REQ_STATE = 'pending';
+function setDmReqState(state) { DM_REQ_STATE = state; loadDmRequests(); }
+
+async function loadDmRequests() {
+  const box = $('dmReqList');
+  if (!box) return;
+  box.innerHTML = skLines(3);
+  try {
+    const rows = await rpc('admin_dm_requests', { p_limit: 100, p_state: DM_REQ_STATE });
+    box.innerHTML = (rows || []).map((r) => {
+      const from = r.requester_handle ? '@' + esc(r.requester_handle) : shortId(r.requester_id);
+      const to = r.recipient_handle ? '@' + esc(r.recipient_handle) : shortId(r.recipient_id);
+      const pill = r.state === 'pending' ? 'p-lobby'
+        : r.state === 'accepted' ? 'p-live' : 'p-closed';
+      const actions = r.state === 'pending'
+        ? `<div class="rowbtns">
+            <button class="ok" onclick="decideDmRequest('${esc(r.thread_id)}','accept')">✓ Accept</button>
+            <button class="danger" onclick="decideDmRequest('${esc(r.thread_id)}','delete')">🗑 Delete</button>
+          </div>` : '';
+      return `<div class="ann">
+        <div class="ann-top"><span class="ann-title mono">${from} → ${to}</span>
+          <span><span class="pill ${pill}">${esc(r.state)}</span>
+          <span class="chip">${Number(r.message_count) || 0} msg</span></span></div>
+        <div class="ann-body">${r.last_body ? esc(r.last_body) : '<span class="mut">No messages yet.</span>'}</div>
+        <div class="ann-meta"><span class="chip mono">${esc(r.thread_id)}</span>
+          <span class="chip" title="${esc(fmtAbs(r.created_at))}">requested ${ago(r.created_at)}</span>
+          ${r.last_at ? `<span class="chip" title="${esc(fmtAbs(r.last_at))}">last ${ago(r.last_at)}</span>` : ''}</div>
+        ${actions}</div>`;
+    }).join('') || emptyState('📭', 'No requests', DM_REQ_STATE === 'pending' ? 'Nobody is waiting on a first-contact DM.' : 'No rows in this state.');
+  } catch (e) {
+    box.innerHTML = '<p class="hint">Requests failed: ' + esc(e.message) + '</p>';
+  }
+}
+
+async function decideDmRequest(threadId, action) {
+  const verb = action === 'accept' ? 'Accept this request?' : 'Delete this request? The thread is kept for audit.';
+  if (!confirm(verb)) return;
+  try {
+    await rpc('admin_dm_request_decide', { p_thread_id: threadId, p_action: action });
+    toast(action === 'accept' ? 'Request accepted ✓' : 'Request deleted 🗑', 'ok');
+    loadDmRequests();
+  } catch (e) { toast('Request failed: ' + e.message, 'err'); }
+}
+
+// ── Phase 5: social profiles ──
+async function loadSocialProfiles() {
+  const box = $('profList');
+  if (!box) return;
+  box.innerHTML = skLines(3);
+  try {
+    const rows = await rpc('admin_social_profiles', {
+      p_limit: 100,
+      p_search: ($('profSearch') || {}).value || '',
+    });
+    box.innerHTML = (rows || []).map((p) => {
+      const handle = p.username ? '@' + esc(p.username) : shortId(p.user_id);
+      const open = Number(p.open_reports) || 0;
+      return `<div class="ann">
+        <div class="ann-top"><span class="ann-title">${esc(p.display_name || 'No display name')}
+          <span class="mut mono">${handle}</span></span>
+          <span>${p.is_kids ? '<span class="pill p-adult">kids</span>' : ''}
+          ${open > 0 ? `<span class="pill p-closed">🚩 ${open} open</span>` : ''}
+          ${p.show_presence ? '' : '<span class="chip">presence off</span>'}</span></div>
+        <div class="ann-body">${esc(p.bio || 'No bio.')}</div>
+        <div class="ann-meta">
+          ${p.link ? `<span class="chip">🔗 ${esc(p.link)}</span>` : ''}
+          ${p.avatar_path ? '<span class="chip">avatar set</span>' : '<span class="chip">no avatar</span>'}
+          <span class="chip mono" title="${esc(p.user_id)}">${shortId(p.user_id)}…</span>
+          <span class="chip" title="${esc(fmtAbs(p.updated_at))}">updated ${ago(p.updated_at)}</span>
+        </div>
+        <div class="rowbtns">
+          <button onclick="clearProfileField('${p.user_id}','bio')">Clear bio</button>
+          <button onclick="clearProfileField('${p.user_id}','link')">Clear link</button>
+          <button onclick="clearProfileField('${p.user_id}','avatar')">Clear avatar</button>
+          <button onclick="clearProfileField('${p.user_id}','all')">Clear all copy</button>
+          <button onclick="banUser('${p.user_id}','social')">🟠 Social ban</button>
+        </div></div>`;
+    }).join('') || emptyState('👤', 'No profiles', 'Profiles appear once someone saves a name or bio.');
+  } catch (e) {
+    box.innerHTML = '<p class="hint">Profiles failed: ' + esc(e.message) + '</p>';
+  }
+}
+
+async function clearProfileField(userId, field) {
+  if (!confirm(`Clear ${field === 'all' ? 'every displayed field' : field} on this profile?`)) return;
+  try {
+    await rpc('admin_social_profile_clear', { p_user_id: userId, p_field: field });
+    toast('Profile cleared ✓', 'ok');
+    loadSocialProfiles();
+  } catch (e) { toast('Clear failed: ' + e.message, 'err'); }
+}
+
+// ── Phase 5: push ledger by kind ──
+async function loadPushKinds() {
+  const box = $('pushKinds');
+  if (!box) return;
+  box.innerHTML = skLines(2);
+  try {
+    const rows = await rpc('admin_social_push_counts', { p_days: 7 });
+    box.innerHTML = (rows || []).map((r) => {
+      const failed = Number(r.failed) || 0;
+      return `<div class="ann">
+        <div class="ann-top"><span class="ann-title">${esc(r.kind)}</span>
+          <span><span class="chip">${Number(r.total) || 0} attempts</span>
+          <span class="pill ${failed > 0 ? 'p-closed' : 'p-live'}">${failed} failed</span></span></div>
+        <div class="ann-meta"><span class="chip">last ${ago(r.last_at)}</span></div>
+      </div>`;
+    }).join('') || emptyState('📡', 'No social pushes', 'The guard logs a row whenever a friend request, DM, group invite or mention is pushed.');
+  } catch (e) {
+    box.innerHTML = '<p class="hint">Push counts failed: ' + esc(e.message) + '</p>';
+  }
 }
 
 // ── Phase D: appeals ──
