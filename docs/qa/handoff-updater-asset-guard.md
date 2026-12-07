@@ -1,7 +1,8 @@
 # Handoff - updater asset integrity guard
 
-Status: code fix is in the working tree, **uncommitted by rule**. Branch
-`prism/v2-reskin`, HEAD `506370e0`. Read section 6 before touching anything.
+Status: the code fix is committed and pushed. Branch `prism/v2-reskin`,
+commit `223a1952`, owner go-ahead given on 2026-12-07. Read section 6 before
+touching anything.
 
 This file exists so the next agent does not have to re-derive the diagnosis,
 and does not accidentally revert, commit, or clean up work that is not theirs.
@@ -49,13 +50,13 @@ Tracked, modified:
 | `test/update_pipeline_test.dart` | Guard-mapping tests. |
 | `test/updater_asset_selection_test.dart` | Asset-picker contract plus 4 hybrid-ABI regressions. |
 
-Untracked, new, **required**:
+New file, committed with the fix, required by it:
 
 - `lib/services/updater/android_abi.dart` - `androidArchKeywords` with
   `_familyFor` / `_keywordsForFamily`.
 
-`android_abi.dart` is untracked. If anyone runs `git clean`, or checks out a
-clean tree, the fix disappears. Do not clean this repo.
+`android_abi.dart` was untracked for a while and is easy to overlook. If a
+build fails on a missing import, that file is the first thing to check.
 
 ### Why the ABI change was needed
 
@@ -113,10 +114,34 @@ From `RELEASE_CHECKLIST.md` and the coworker briefs:
    `google-services.json`, or the keystore.
 9. Do not `adb uninstall` or clear app data without asking.
 
-## 7. Open owner decisions
+## 7. 1.3.10 build, verified locally
 
-- Ship the guard as the next version (for example 1.3.10)? Not started. Needs an
-  explicit go-ahead, a version bump, a clean build, and a release.
+Built 2026-12-07 with
+`flutter build apk --release --split-per-abi --dart-define-from-file=.env`.
+Checked with `aapt2 dump badging`:
+
+| File | versionCode | versionName | native-code | bytes |
+|---|---|---|---|---|
+| `app-armeabi-v7a-release.apk` | `2042` | 1.3.10 | armeabi-v7a | 62,191,334 |
+| `app-arm64-v8a-release.apk` | `3042` | 1.3.10 | arm64-v8a | 64,706,878 |
+| `app-x86_64-release.apk` | `5042` | 1.3.10 | x86_64 | 68,128,862 |
+| `app-release.apk` (universal) | `1042` | 1.3.10 | all four | 221,315,356 |
+
+Both guard layers are present in the arm64 APK, not just in the source tree:
+
+- `classes.dex` contains `DOWNGRADE_BLOCKED`, `SIGNATURE_MISMATCH`,
+  `WRONG_PACKAGE`, `INVALID_APK`, `VERSION_MISMATCH`,
+  `version_code_downgrade` (the Kotlin pre-flight).
+- `lib/arm64-v8a/libapp.so` contains `DOWNGRADE_BLOCKED`,
+  `SIGNATURE_MISMATCH`, `WRONG_PACKAGE`, `INVALID_APK` (the Dart gate).
+
+Do not rebuild these to "verify" them; the numbers above are the reference.
+
+## 8. Open owner decisions
+
+- Publish 1.3.10? Builds are verified locally, see section 7. Not tagged, not
+  uploaded, site untouched. A tag push is the publish action, and CI rebuilds
+  and uploads on tag. Needs an explicit yes.
 - Post-publish asset verification in CI: `build.yml` verifies certs and the
   `MIN_VERSION_CODE` floor before upload, but nothing re-checks live release
   assets against CI output after publishing. That gap is how the bad asset went
