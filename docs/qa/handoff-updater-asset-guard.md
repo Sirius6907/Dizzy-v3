@@ -34,6 +34,18 @@ One authorized action: the arm64 asset was restored from the CI artifact.
 
 No release edit, no new tag, no push campaign, no remote_config change.
 
+### Confirmed on real hardware after the restore
+
+The owner's own phone (RMX1921, arm64) was stuck on 1.3.8 and failed the update
+on 2026-12-06. On 2026-12-07, after the asset restore and with no client change,
+the same phone updated to 1.3.9 normally. That is the fix working on a real
+device, not just an emulator.
+
+Emulator confirmation, same day: a clean 1.3.7 arm64 install (`3039`) updated to
+1.3.9 (`3041`) without error. The AVD process (qemu-system-x86_64) crashed with
+`0xc0000005` a second after the install completed - a host crash in the x86 ARM
+translation layer, not an app crash, and not related to the updater.
+
 ## 3. Code changes in the working tree
 
 Tracked, modified:
