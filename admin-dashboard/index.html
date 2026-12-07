@@ -196,6 +196,40 @@
           </div>
           <div id="userRepList">loading…</div>
         </div>
+        <!-- Phase 5: message requests from dm_requests (participant-only RLS,
+             so the queue is read through admin_dm_requests). -->
+        <div class="card">
+          <div class="card-h">
+            <div class="card-t"><h3>Message requests</h3><p class="sub">First-contact DMs waiting on the recipient · Accept mirrors the client, Delete stops the thread</p></div>
+            <div class="card-a">
+              <button class="chip-btn" onclick="setDmReqState('pending')">● Pending</button>
+              <button class="chip-btn" onclick="setDmReqState('accepted')">Accepted</button>
+              <button class="chip-btn" onclick="setDmReqState('all')">All</button>
+              <button class="btn btn-ghost btn-sm" onclick="loadDmRequests()">↻ Refresh</button>
+            </div>
+          </div>
+          <div id="dmReqList">loading…</div>
+        </div>
+        <!-- Phase 5: social profile moderation (display copy only; bans use
+             the same admin_ban_user path as reported users). -->
+        <div class="card">
+          <div class="card-h">
+            <div class="card-t"><h3>Social profiles</h3><p class="sub">Display name, bio, link and avatar · clearing copy keeps the account</p></div>
+            <div class="card-a">
+              <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke="linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg><input type="text" id="profSearch" placeholder="@username / name / user id…" onkeydown="if(event.key==='Enter')loadSocialProfiles()"></div>
+              <button class="btn btn-primary btn-sm" onclick="loadSocialProfiles()">Search</button>
+            </div>
+          </div>
+          <div id="profList">loading…</div>
+        </div>
+        <!-- Phase 5: push ledger by kind (friend_request / dm / group / mention). -->
+        <div class="card">
+          <div class="card-h">
+            <div class="card-t"><h3>Social push by kind</h3><p class="sub">social_push_guard, last 7 days · failed rows are throttled or rejected attempts</p></div>
+            <div class="card-a"><button class="btn btn-ghost btn-sm" onclick="loadPushKinds()">↻ Refresh</button></div>
+          </div>
+          <div id="pushKinds">loading…</div>
+        </div>
         <div class="card">
           <div class="card-h">
             <div class="card-t"><h3>Appeals</h3><p class="sub">Approve lifts the ban + un-revokes their devices</p></div>
