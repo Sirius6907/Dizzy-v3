@@ -1,0 +1,14 @@
+{
+  "name": "dizzy-landing",
+  "version": "1.9.0",
+  "description": "Dizzy landing page (Astro static site). Build: npm run build -> dist/.",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "^7.4.14"
+  }
+}

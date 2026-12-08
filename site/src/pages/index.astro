@@ -1,70 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Dizzy: movies, music, manga and live TV in one app</title>
-<meta name="description" content="Dizzy plays films, series, music, manga, anime, audiobooks and live TV, and keeps watch parties in sync. Free, open source, Android and PC, no account needed.">
-<meta name="theme-color" content="#06060a">
-<meta name="color-scheme" content="dark">
-<link rel="canonical" href="https://dizzy-by-sirius.netlify.app/">
-<link rel="icon" type="image/png" sizes="64x64" href="./assets/img/favicon.png?v=4">
-<link rel="apple-touch-icon" sizes="180x180" href="./assets/img/apple-touch-icon.png?v=4">
-<link rel="manifest" href="./site.webmanifest">
-<link rel="preload" href="./assets/img/shots/home.webp" as="image" fetchpriority="high">
-<link rel="preload" href="./assets/fonts/bricolage-var.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="./assets/fonts/inter-400.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="./assets/fonts/instrument-serif-italic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preconnect" href="https://tiasihuropxrbcxmxorj.supabase.co" crossorigin>
-<link rel="preconnect" href="https://github.com">
-<link rel="stylesheet" href="./assets/css/main.css?v=1.9.0">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Dizzy">
-<meta property="og:title" content="Dizzy: movies, music, manga and live TV in one app">
-<meta property="og:description" content="Films, series, music, manga, audiobooks and live TV in one app, with watch parties that stay in sync. Free and open source.">
-<meta property="og:url" content="https://dizzy-by-sirius.netlify.app/">
-<meta property="og:image" content="https://dizzy-by-sirius.netlify.app/assets/img/og.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Dizzy: films, music, manga and live TV in one app">
-<meta name="twitter:description" content="Films, music, manga, audiobooks and live TV in one app, with watch parties.">
-<meta name="twitter:image" content="https://dizzy-by-sirius.netlify.app/assets/img/og.jpg">
-<script>document.documentElement.className += ' js';setTimeout(function(){document.documentElement.className += ' ready';var n=document.querySelectorAll('.reveal');for(var i=0;i<n.length;i++)n[i].className+=' in';},2500);</script>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "Dizzy",
-  "operatingSystem": ["Android", "Windows", "Linux"],
-  "applicationCategory": "MultimediaApplication",
-  "description": "Free and open-source app for films, series, music, manga, anime, audiobooks and live TV, with watch parties and friends.",
-  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-  "downloadUrl": "https://github.com/Sirius6907/Dizzy-v3/releases/latest",
-  "codeRepository": "https://github.com/Sirius6907/Dizzy-v3",
-  "license": "https://github.com/Sirius6907/Dizzy-v3/blob/main/LICENSE",
-  "featureList": "Movies and series, Music, Manga and anime, Audiobooks, Live TV with EPG, Watch Party rooms, Voice rooms, Friends and DMs, Offline downloads, Real-Debrid and Stremio addons",
-  "screenshot": "https://dizzy-by-sirius.netlify.app/assets/img/shots/home.webp"
-}
-</script>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  "mainEntity": [
-    { "@type": "Question", "name": "Is Dizzy really free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Dizzy is free and open source (GPL-3.0). No paid tiers, no locked features, no ads inside the app." } },
-    { "@type": "Question", "name": "Which Android file should I download?", "acceptedAnswer": { "@type": "Answer", "text": "Almost every modern phone uses arm64-v8a, which is preselected for you. Older devices can use armeabi-v7a, x86_64 covers some tablets and emulators, and Universal works everywhere but is a much bigger download." } },
-    { "@type": "Question", "name": "How do I install the APK?", "acceptedAnswer": { "@type": "Answer", "text": "Open the file and allow installs from that source once. Play Protect may warn you because it did not come from the Play Store; it does that for every sideloaded app. Builds are signed with the same key on every release." } },
-    { "@type": "Question", "name": "How do updates work?", "acceptedAnswer": { "@type": "Answer", "text": "The app checks for new versions itself and offers a one-tap update. Release builds carry a versionCode floor, so a new build can never install as a downgrade." } },
-    { "@type": "Question", "name": "The update says package not valid. What now?", "acceptedAnswer": { "@type": "Answer", "text": "That only affects installs older than v1.3.1, where the signing key or versionCode did not line up. Fixed installs update in place since v1.3.1. If you hit it, uninstall once and install the latest APK from this page: your @username and history live on the server and come back." } },
-    { "@type": "Question", "name": "Do I need an account?", "acceptedAnswer": { "@type": "Answer", "text": "No. Everything plays without signing in. An @username is optional and only needed for friends, DMs, watch parties and syncing across devices." } },
-    { "@type": "Question", "name": "Does it work offline?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Downloads resume where they stopped, pause when the network drops, and are sorted into video, music and active tabs with a storage gauge." } },
-    { "@type": "Question", "name": "Where does the content come from? Is this legal?", "acceptedAnswer": { "@type": "Answer", "text": "Dizzy hosts nothing. It plays from sources and addons you set up yourself, so what is available, and what is legal, depends on those and on where you live. You are responsible for what you play." } }
-  ]
-}
-</script>
-</head>
-<body>
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout>
 <a class="skip" href="#download">Skip to download</a>
 
 <div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
@@ -651,6 +588,5 @@
   <p class="lb-cap" id="lbCap"></p>
 </div>
 
-<script src="./assets/js/main.js?v=1.6.1" defer></script>
-</body>
-</html>
+<script is:inline src="./assets/js/main.js?v=1.6.1" defer></script>
+</Layout>
