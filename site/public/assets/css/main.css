@@ -1208,12 +1208,34 @@ h1, h2, h3 { font-optical-sizing: auto; }
 }
 @keyframes shiny-slide { to { background-position: 220% center; } }
 
-/* hero aurora canvas (desktop only; CSS aurora is the fallback) */
-.aurora-canvas {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 92%);
-  mask-image: linear-gradient(180deg, #000 55%, transparent 92%);
+/* hero silk — velvet satin WebGL layer (desktop only; CSS aurora is the fallback) */
+.hero-silk { display: none; }
+
+@media (min-width: 1024px) {
+  .hero-silk {
+    display: block; position: absolute; inset: 0; z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(120% 95% at 72% 6%, rgba(143, 39, 71, .5), transparent 62%),
+      radial-gradient(95% 70% at 14% 88%, rgba(255, 217, 226, .08), transparent 70%);
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 50%, transparent 90%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 50%, transparent 90%);
+  }
+  /* satin sits under full strength so the ink page still breathes through */
+  .hero-silk .silk-container {
+    width: 100%; height: 100%;
+    opacity: .58; filter: saturate(.92) brightness(.9);
+  }
+  /* dark scrim on the copy side so the headline stays crisp over the folds */
+  .hero-silk::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(66% 82% at 24% 44%, rgba(6, 6, 10, .88), rgba(6, 6, 10, .55) 55%, transparent 80%),
+      linear-gradient(180deg, rgba(6, 6, 10, .35) 0%, transparent 18%, transparent 66%, rgba(6, 6, 10, .92) 100%);
+  }
+  /* aurora blobs hand over to the silk layer on desktop */
+  .hero .aurora { display: none; }
+  .hero::before { opacity: .55; }
 }
 
 /* circular badge (desktop only) */
