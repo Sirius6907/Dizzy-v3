@@ -1211,7 +1211,7 @@ h1, h2, h3 { font-optical-sizing: auto; }
 /* hero silk — velvet satin WebGL layer (desktop only; CSS aurora is the fallback) */
 .hero-silk { display: none; }
 
-@media (min-width: 1024px) {
+@media (min-width: 1024px) and (pointer: fine) {
   .hero-silk {
     display: block; position: absolute; inset: 0; z-index: 0;
     pointer-events: none;
