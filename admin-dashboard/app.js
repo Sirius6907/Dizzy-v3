@@ -1573,6 +1573,7 @@ const KNOWN_FEATURE_FLAGS = [
   { key: 'scraper_quarantine', label: 'Auto Quarantine Scrapers' },
   { key: 'new_episode_alerts', label: 'New Episode Alerts' },
   { key: 'yearly_wrap', label: 'Yearly Wrapped' },
+  { key: 'imagekit_posters', label: 'ImageKit Poster CDN' },
 ];
 
 function renderFeatureToggles(featuresObj) {
@@ -1609,6 +1610,93 @@ async function toggleFeatureFlag(key) {
   } catch (e) { toast('Toggle failed: ' + e.message, 'err'); }
 }
 
+// ── ImageKit poster CDN: live usage + kill switch ────────────────────
+// Stats come from the imagekit-usage Edge Function (the ImageKit private
+// key never reaches the browser). The switch writes the same
+// remote_config features JSON the generic toggles use, so both stay in
+// sync through cfgFeatures.
+let _ikTimer = null;
+
+function _ikGb(v) {
+  if (v == null) return '—';
+  return (v / 1073741824).toFixed(2) + ' GB';
+}
+
+function _ikAlertHtml(level, text) {
+  const bg = level === 'critical' ? 'rgba(229,72,77,.14)' : 'rgba(245,166,35,.14)';
+  const fg = level === 'critical' ? '#e5484d' : '#b57900';
+  return `<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:${bg};color:${fg};font-size:12.5px;font-weight:700">${esc(text)}</div>`;
+}
+
+function renderImageKitStatus(d) {
+  const box = $('ikStatus');
+  const btn = $('ikToggleBtn');
+  const alertBox = $('ikAlert');
+  if (!box || !btn) return;
+  const on = d && d.flagOn === true;
+  btn.textContent = on ? 'Poster CDN: ON — tap to turn OFF' : 'Poster CDN: OFF — tap to turn ON';
+  btn.className = 'btn btn-sm ' + (on ? 'btn-ok' : 'btn-ghost');
+  if (!alertBox) return;
+  if (d && d.autoDisabled) {
+    alertBox.innerHTML = _ikAlertHtml('critical', 'Quota 95% cross ho gaya — safety ke liye poster CDN server se apne aap OFF kar diya gaya hai. Wajah check karke switch se wapas ON karo.');
+    return;
+  }
+  if (!d || d.configured !== true) {
+    box.innerHTML = '<p class="hint">Live usage ke liye server par <code>IMAGEKIT_PRIVATE_KEY</code> set karna hoga (Supabase Edge Function secret). Switch neeche tab tak bhi kaam karega.</p>';
+    alertBox.innerHTML = '';
+    return;
+  }
+  if (d.upstreamError) {
+    box.innerHTML = '<p class="hint">Usage abhi nahi mila: ' + esc(d.upstreamError) + '</p>';
+    alertBox.innerHTML = '';
+    return;
+  }
+  const pct = d.percentUsed == null ? 0 : Math.min(100, d.percentUsed);
+  const barColor = d.alertLevel === 'critical' ? '#e5484d' : d.alertLevel === 'warn' ? '#f5a623' : '#2fb457';
+  const checked = d.checkedAt ? new Date(d.checkedAt).toLocaleTimeString() : '';
+  box.innerHTML =
+    `<div style="font-size:13px">Bandwidth is mahine: <b>${_ikGb(d.bandwidthBytes)}</b> / ${_ikGb(d.limitBytes)} (${d.percentUsed == null ? '—' : d.percentUsed + '%'})</div>` +
+    `<div style="height:8px;border-radius:4px;background:rgba(127,127,127,.25);margin:6px 0 8px"><div style="height:8px;border-radius:4px;background:${barColor};width:${pct}%"></div></div>` +
+    `<p class="hint">Requests: ${d.requests == null ? '—' : d.requests} · Storage: ${_ikGb(d.storageBytes)} · Updated ${esc(checked)}</p>`;
+  if (d.alertLevel === 'critical') {
+    alertBox.innerHTML = _ikAlertHtml('critical', 'Quota 95%+ — poster CDN band karne par vichar karo. 100% par ImageKit free tier delivery rok sakta hai.');
+  } else if (d.alertLevel === 'warn') {
+    alertBox.innerHTML = _ikAlertHtml('warn', 'Quota 75% cross — usage par nazar rakho. Dashboard par top assets check karo.');
+  } else {
+    alertBox.innerHTML = '';
+  }
+}
+
+async function loadImageKitStatus(announce) {
+  const box = $('ikStatus');
+  if (!box) return;
+  try {
+    const { data, error } = await sb.functions.invoke('imagekit-usage');
+    if (error) throw error;
+    renderImageKitStatus(data || {});
+  } catch (e) {
+    box.innerHTML = '<p class="hint">Live usage abhi nahi mil raha (' + esc(e.message || 'error') + '). Switch neeche se kaam karega.</p>';
+    if (announce) toast('Usage load failed — switch still works', 'err');
+  }
+  if (!_ikTimer) {
+    _ikTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') loadImageKitStatus(false);
+    }, 60000);
+  }
+}
+
+async function toggleImageKitPosters() {
+  try {
+    let current = {};
+    try { current = JSON.parse($('cfgFeatures').value || '{}'); } catch (_) {}
+    current.imagekit_posters = !Boolean(current.imagekit_posters);
+    $('cfgFeatures').value = JSON.stringify(current, null, 2);
+    renderFeatureToggles(current);
+    await saveCfg('features', JSON.stringify(current));
+    loadImageKitStatus(false);
+  } catch (e) { toast('Toggle failed: ' + e.message, 'err'); }
+}
+
 async function loadCfg() {
   try {
     const { data } = await sb.from('remote_config').select('key,value');
@@ -1622,6 +1710,7 @@ async function loadCfg() {
     let feat = {};
     try { feat = JSON.parse(m.features || '{}'); } catch (_) {}
     renderFeatureToggles(feat);
+    loadImageKitStatus(false);
   } catch (e) { toast('Config failed: ' + e.message, 'err'); }
 }
 function pretty(v) {

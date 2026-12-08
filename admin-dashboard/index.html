@@ -473,6 +473,18 @@
 
           <div class="rule"></div>
           <div class="cfg-row col">
+            <div class="cfg-l"><label class="fl">ImageKit poster CDN</label><p class="hint">Posters/backdrops served via ImageKit (Mumbai). Switch flips the remote flag live; usage auto-refreshes every minute while this page is open. At 95% quota the server turns it off by itself.</p></div>
+            <div id="ikStatus">loading…</div>
+            <div class="rowbtns">
+              <button id="ikToggleBtn" class="btn btn-ok btn-sm" onclick="toggleImageKitPosters()">…</button>
+              <button class="btn btn-ghost btn-sm" onclick="loadImageKitStatus(true)">↻ Refresh usage</button>
+              <a class="btn btn-ghost btn-sm" href="https://imagekit.io/dashboard/analytics/overall-usage" target="_blank" rel="noopener">ImageKit analytics ↗</a>
+            </div>
+            <div id="ikAlert"></div>
+          </div>
+
+          <div class="rule"></div>
+          <div class="cfg-row col">
             <div class="cfg-l"><label class="fl" for="cfgNotice">notice (JSON)</label><p class="hint">e.g. {"text": "Server maintenance tonight", "until": "2026-10-01"}</p></div>
             <textarea id="cfgNotice" rows="3" class="mono" spellcheck="false"></textarea>
             <div class="rowbtns"><button class="btn btn-ok btn-sm" onclick="saveCfg('notice',document.getElementById('cfgNotice').value)">💾 Save notice</button></div>
