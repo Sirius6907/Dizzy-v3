@@ -79,9 +79,10 @@ class DizzyImage extends StatelessWidget {
     )) {
       return imageUrl;
     }
-    final endpoint = (RemoteConfigService.features['imagekit_id'] ?? '')
-        .toString()
-        .trim();
+    final endpoint = RemoteConfigService.typedValue(
+      'imagekit_endpoint',
+      fallback: (RemoteConfigService.features['imagekit_id'] ?? '').toString(),
+    ).trim();
     if (endpoint.isEmpty) return imageUrl;
     return imageKitPosterUrl(url, diskWidth, endpoint);
   }
