@@ -1,7 +1,15 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../services/cloud/remote_config_service.dart';
 import '../../utils/perf/image_caps.dart';
+
+/// Builds the ImageKit remote-fetch URL for a public image (posters,
+/// backdrops, covers): right-sized + auto-format/quality at the CDN edge
+/// instead of downloading the full-size origin file. Pure — unit-tested.
+String imageKitPosterUrl(String url, int width, String endpointId) {
+  return 'https://ik.imagekit.io/$endpointId/tr:w-$width,q-auto,f-auto/$url';
+}
 
 /// P1 — the ONLY sanctioned image widget for remote art.
 ///
@@ -54,11 +62,35 @@ class DizzyImage extends StatelessWidget {
     this.errorBuilder,
   });
 
+  /// Remote-config-gated ImageKit proxying for public artwork. Default
+  /// OFF (keys absent = fallback false): flip
+  /// `features.imagekit_posters=true` + `features.imagekit_id=<id>` in
+  /// remote_config to enable. Non-http URLs and already-proxied URLs pass
+  /// through untouched, so this widget stays safe for every caller.
+  String _effectiveUrl(int diskWidth) {
+    final url = imageUrl.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      return imageUrl;
+    }
+    if (url.contains('ik.imagekit.io')) return imageUrl;
+    if (!RemoteConfigService.featureEnabled(
+      'imagekit_posters',
+      fallback: false,
+    )) {
+      return imageUrl;
+    }
+    final endpoint = (RemoteConfigService.features['imagekit_id'] ?? '')
+        .toString()
+        .trim();
+    if (endpoint.isEmpty) return imageUrl;
+    return imageKitPosterUrl(url, diskWidth, endpoint);
+  }
+
   @override
   Widget build(BuildContext context) {
     final caps = _capsFor(kind);
     return CachedNetworkImage(
-      imageUrl: imageUrl,
+      imageUrl: _effectiveUrl(caps.$3),
       fit: fit,
       width: width,
       height: height,
