@@ -1178,6 +1178,143 @@ h1, h2, h3 { font-optical-sizing: auto; }
   box-shadow: 0 -12px 44px rgba(0, 0, 0, .75), 0 0 34px -14px rgba(255, 47, 78, .55);
 }
 
+/* ══════════════════════════════════════════════════════════════
+   CINEMATIC ISLANDS LAYER (2026-12-08) — ReactBits-style effects
+   from the Astro islands + vanilla JS helpers in main.js.
+   Desktop gates live here (pointer/width) and in the components;
+   the reduced-motion block at the end still kills every
+   animation. Mobile keeps the pure-CSS design underneath.
+   ══════════════════════════════════════════════════════════════ */
+
+/* rotating hero word (RotatingText island) */
+.rot-word {
+  display: inline-block; position: relative; min-width: 9.4ch;
+  perspective: 500px; font-weight: 600; color: var(--txt);
+}
+.rot-in { display: inline-block; animation: rot-in .5s var(--ease-out); }
+@keyframes rot-in {
+  from { opacity: 0; transform: translateY(12px) rotateX(72deg); }
+  to { opacity: 1; transform: none; }
+}
+
+/* shiny italic word (ShinyText island) */
+.shiny-em {
+  font-family: var(--serif); font-style: italic; font-weight: 400;
+  letter-spacing: -.01em; font-size: 1.04em; padding-right: .06em;
+  background: linear-gradient(100deg, #fff 32%, #ffd7dd 44%, var(--red) 52%, #ffd7dd 60%, #fff 74%);
+  background-size: 220% auto;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shiny-slide 3.6s linear infinite;
+}
+@keyframes shiny-slide { to { background-position: 220% center; } }
+
+/* hero aurora canvas (desktop only; CSS aurora is the fallback) */
+.aurora-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 92%);
+  mask-image: linear-gradient(180deg, #000 55%, transparent 92%);
+}
+
+/* circular badge (desktop only) */
+.circ-badge { display: none; }
+@media (min-width: 1024px) {
+  .circ-badge {
+    display: block; position: absolute; z-index: 3; pointer-events: none;
+    top: 92px; right: max(22px, 4.5vw); width: 108px; height: 108px;
+  }
+}
+.circ-badge svg { width: 100%; height: 100%; animation: circ-spin 18s linear infinite; overflow: visible; }
+.circ-badge .circ-text {
+  font: 600 10.5px var(--body); letter-spacing: 2.6px; fill: var(--mut);
+}
+.circ-badge .circ-core {
+  font: 700 12px var(--display); letter-spacing: 1.5px; fill: var(--red-2);
+}
+@keyframes circ-spin { to { transform: rotate(360deg); } }
+
+/* click sparks (main.js spawns spans inside .btn-red) */
+.spark-pop {
+  position: absolute; width: 5px; height: 5px; margin: -2.5px;
+  border-radius: 50%; background: var(--amber); pointer-events: none;
+  animation: spark-fly .58s var(--ease-out) forwards;
+}
+.btn-red .spark-pop:nth-child(even) { background: var(--red-2); }
+@keyframes spark-fly {
+  to { transform: translate(var(--dx, 0), var(--dy, 0)) scale(0); opacity: 0; }
+}
+
+/* showcase tilt (main.js drives .sh-phones) */
+.sh-stage { perspective: 1300px; }
+.sh-phones { transition: transform .45s var(--ease-out); will-change: transform; }
+
+/* room card border glow follows the cursor (main.js sets --rx/--ry) */
+.room::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px;
+  background: radial-gradient(340px circle at var(--rx, 50%) var(--ry, 0%), rgba(255, 100, 120, .9), transparent 65%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: 0; transition: opacity .4s; pointer-events: none;
+}
+.room:hover::after { opacity: 1; }
+
+/* screenshots: 3D ring on desktop, rail everywhere else */
+.circ { display: none; }
+@media (min-width: 1024px) {
+  .circ {
+    display: block; position: relative; height: 505px; margin-top: 28px;
+    perspective: 1600px; cursor: grab; touch-action: pan-y;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
+  }
+  .rail-wrap, .rail-ctrl, .rail-hint { display: none; }
+}
+.circ-ring {
+  position: absolute; left: 50%; top: 50%; width: 0; height: 0;
+  transform-style: preserve-3d; will-change: transform;
+}
+.circ-card {
+  position: absolute; left: 0; top: 0; width: 172px; margin: 0;
+  text-align: center; backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.circ-card img {
+  width: 100%; aspect-ratio: 760 / 1594; object-fit: cover; display: block;
+  border-radius: 18px; border: 1px solid var(--line-2); background: var(--ink-3);
+  box-shadow: 0 34px 64px -32px rgba(0, 0, 0, .95);
+  -webkit-user-drag: none; user-select: none;
+}
+.circ-card figcaption { margin-top: 10px; font-size: 12px; color: var(--dim); white-space: nowrap; }
+
+/* download primary: specular highlight follows the cursor */
+#dlPrimary::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .3), transparent 55%);
+  opacity: 0; transition: opacity .3s; pointer-events: none;
+}
+#dlPrimary:hover::before { opacity: 1; }
+
+/* download panel: a star of light travels its border */
+@property --angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+.dl-panel { position: relative; }
+.dl-panel::after {
+  content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px;
+  background: conic-gradient(from var(--angle),
+    transparent 0deg, rgba(255, 100, 120, .95) 42deg, transparent 95deg,
+    transparent 180deg, rgba(125, 92, 255, .75) 222deg, transparent 272deg);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation: star-spin 6.5s linear infinite; pointer-events: none;
+}
+@keyframes star-spin { to { --angle: 360deg; } }
+
+/* footer wordmark becomes hoverable for the scramble island */
+.foot-word-on { pointer-events: auto; }
+
 /* ══ responsive ══ */
 @media (max-width: 1080px) {
   .stats { grid-template-columns: repeat(2, 1fr); }

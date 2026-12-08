@@ -669,6 +669,88 @@
       .catch(function () { /* offline or rate-limited — stars stay hidden */ });
   }
 
+  /* ══ cinematic layer: ticker velocity, click sparks, specular, room glow, showcase tilt ══ */
+  function initTickerVelocity() {
+    var track = $('.ticker-track');
+    if (!track || reduced) return;
+    var anim = null;
+    try { anim = track.getAnimations && track.getAnimations()[0]; } catch (_) {}
+    if (!anim) return;
+    var lastY = window.pageYOffset || 0, lastT = performance.now(), vel = 0, raf = false, settleTimer = null;
+    function frame() {
+      raf = false;
+      var now = performance.now();
+      var y = window.pageYOffset || document.documentElement.scrollTop;
+      var dt = Math.max(1, now - lastT);
+      var v = Math.abs(y - lastY) / dt; // px per ms
+      vel = vel * 0.82 + v * 0.18;
+      lastY = y; lastT = now;
+      try { anim.playbackRate = Math.min(3.2, 1 + vel * 1.4); } catch (_) {}
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(function () { try { anim.playbackRate = 1; } catch (_) {} }, 700);
+    }
+    window.addEventListener('scroll', function () {
+      if (!raf) { raf = true; requestAnimationFrame(frame); }
+    }, { passive: true });
+  }
+
+  function initSparkles() {
+    if (reduced) return;
+    document.addEventListener('pointerdown', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('.btn-red') : null;
+      if (!btn) return;
+      var r = btn.getBoundingClientRect();
+      var x = e.clientX - r.left, y = e.clientY - r.top;
+      for (var i = 0; i < 10; i++) {
+        var s = document.createElement('span');
+        s.className = 'spark-pop';
+        s.style.left = x + 'px';
+        s.style.top = y + 'px';
+        var ang = (Math.PI * 2 * i) / 10 + Math.random() * 0.5;
+        var dist = 26 + Math.random() * 30;
+        s.style.setProperty('--dx', (Math.cos(ang) * dist).toFixed(1) + 'px');
+        s.style.setProperty('--dy', (Math.sin(ang) * dist).toFixed(1) + 'px');
+        btn.appendChild(s);
+        (function (n) { setTimeout(function () { n.remove(); }, 620); })(s);
+      }
+    }, { passive: true });
+  }
+
+  function initSpecular() {
+    var primary = $('#dlPrimary');
+    if (!primary || reduced || !finePointer) return;
+    primary.addEventListener('pointermove', function (e) {
+      var r = primary.getBoundingClientRect();
+      primary.style.setProperty('--mx', (e.clientX - r.left).toFixed(0) + 'px');
+      primary.style.setProperty('--my', (e.clientY - r.top).toFixed(0) + 'px');
+    });
+  }
+
+  function initRoomGlow() {
+    var room = $('.room');
+    if (!room || reduced || !finePointer) return;
+    room.addEventListener('pointermove', function (e) {
+      var r = room.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      room.style.setProperty('--rx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+      room.style.setProperty('--ry', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+    });
+  }
+
+  function initShowcaseTilt() {
+    var stage = $('.sh-stage'), phones = $('.sh-phones');
+    if (!stage || !phones || reduced || !finePointer) return;
+    stage.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse') return;
+      var r = phones.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var x = (e.clientX - r.left) / r.width - 0.5;
+      var y = (e.clientY - r.top) / r.height - 0.5;
+      phones.style.transform = 'rotateY(' + (x * 9).toFixed(2) + 'deg) rotateX(' + (-y * 6).toFixed(2) + 'deg)';
+    });
+    stage.addEventListener('pointerleave', function () { phones.style.transform = ''; });
+  }
+
   /* ══ boot ══ */
   // One broken module must never take the whole page down with it: the .reveal
   // styles hide content until JS runs, so a thrown error here would leave the
@@ -689,6 +771,11 @@
   safe(initFaq);
   safe(initMenu);
   safe(loadStars);
+  safe(initTickerVelocity);
+  safe(initSparkles);
+  safe(initSpecular);
+  safe(initRoomGlow);
+  safe(initShowcaseTilt);
 
   shSection = $('#features');
   shSteps = $all('.sh-step');

@@ -1,5 +1,8 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import { RotatingText, ShinyText, AuroraCanvas, CircularBadge } from '../components/HeroFx';
+import GalleryRing from '../components/GalleryRing';
+import WordmarkScramble from '../components/WordmarkScramble';
 ---
 <Layout>
 <a class="skip" href="#download">Skip to download</a>
@@ -49,14 +52,16 @@ import Layout from '../layouts/Layout.astro';
   <!-- ═══ HERO ═══ -->
   <section class="hero">
     <div class="aurora" aria-hidden="true"><i></i><i></i></div>
+    <AuroraCanvas client:media="(min-width: 1024px)" />
+    <CircularBadge />
     <div class="wrap hero-in">
       <div class="hero-copy">
         <p class="tag"><span class="beat" aria-hidden="true"></span><b data-ver>latest</b><span class="sep">·</span>free &amp; open source</p>
         <h1>
           <span class="mask"><span class="grad-line">Six libraries.</span></span>
-          <span class="mask"><span>One <em>ridiculously</em> good app.</span></span>
+          <span class="mask"><span>One <ShinyText text="ridiculously" /> good app.</span></span>
         </h1>
-        <p class="lede-hero">Films, series, music, manga, anime and audiobooks in one player, with live TV and watch parties that stay in sync. <b>No ads, no tiers, no account needed.</b></p>
+        <p class="lede-hero"><RotatingText client:visible words={["Films", "Series", "Music", "Manga", "Anime", "Audiobooks"]} /> in one player, with live TV and watch parties that stay in sync. <b>No ads, no tiers, no account needed.</b></p>
         <div class="cta-row">
           <a class="btn btn-red btn-lg magnetic" href="https://github.com/Sirius6907/Dizzy-v3/releases/latest" rel="noopener">
             <svg class="btn-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>
@@ -328,7 +333,8 @@ import Layout from '../layouts/Layout.astro';
         </div>
       </div>
     </div>
-    <div class="rail-wrap reveal">
+    <GalleryRing client:visible />
+        <div class="rail-wrap reveal">
       <div class="rail" id="rail" role="list" aria-label="App screenshots, drag to browse">
         <figure class="shot" role="listitem"><img src="./assets/img/shots/intro.webp" alt="Dizzy welcome screen on first launch" width="760" height="1515" loading="lazy" decoding="async"><figcaption>Welcome</figcaption></figure>
         <figure class="shot" role="listitem"><img src="./assets/img/shots/home.webp" alt="Home: spotlight title with Explore and Details, then New and Trending" width="760" height="1594" loading="lazy" decoding="async"><figcaption>Home</figcaption></figure>
@@ -567,7 +573,7 @@ import Layout from '../layouts/Layout.astro';
       </div>
     </div>
 
-    <div class="foot-word" aria-hidden="true">DIZZY</div>
+    <WordmarkScramble client:visible />
 
     <div class="foot-bottom">
       <span>© 2026 Dizzy · free &amp; open source</span>
@@ -588,5 +594,5 @@ import Layout from '../layouts/Layout.astro';
   <p class="lb-cap" id="lbCap"></p>
 </div>
 
-<script is:inline src="./assets/js/main.js?v=1.6.1" defer></script>
+<script is:inline src="./assets/js/main.js?v=1.7.0" defer></script>
 </Layout>
