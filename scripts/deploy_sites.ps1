@@ -8,6 +8,10 @@
 # its images. This script reads the right ref every time and refuses to deploy
 # a folder that does not look like the site it claims to be.
 #
+# The landing project is Astro (since 2026-12-08): if the archived site/ has a
+# package.json, this script runs `npm ci` + `npm run build` inside it and
+# publishes dist/. A plain static site/ (no package.json) still deploys as-is.
+#
 # Usage:
 #   pwsh scripts/deploy_sites.ps1 -Target landing -Tag v1.3.7
 #   pwsh scripts/deploy_sites.ps1 -Target admin
@@ -62,16 +66,7 @@ if ($Target -eq "landing" -or $Target -eq "both") {
         $src = Join-Path $tmp "site"
         if (-not (Test-Path $src)) { Fail "$LandingRef has no site/ folder" }
 
-        # The guard that would have caught the regression: the published landing
-        # page has its own title and its own screenshot set.
-        $index = Join-Path $src "index.html"
-        if (-not (Test-Path $index)) { Fail "no index.html in $LandingRef : site" }
-        $html = [System.IO.File]::ReadAllText($index)
-        if ($html -notmatch "movies, music, manga") {
-            Fail "$LandingRef does not look like the live landing page (title marker missing)"
-        }
-        $shots = @(Get-ChildItem (Join-Path $src "assets\img\shots") -ErrorAction SilentlyContinue)
-        if ($shots.Count -lt 20) { Fail "expected 20 screenshots in $LandingRef, found $($shots.Count)" }
+        $isAstro = Test-Path (Join-Path $src "package.json")
 
         if ($Tag -ne "") {
             & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "gen_site_releases.ps1") -Tag $Tag
@@ -79,11 +74,66 @@ if ($Target -eq "landing" -or $Target -eq "both") {
         }
         $rel = Join-Path $root "site\releases.json"
         if (-not (Test-Path $rel)) { Fail "site\releases.json missing - run gen_site_releases.ps1" }
-        Copy-Item $rel (Join-Path $src "releases.json") -Force
-        $relTag = (Get-Content (Join-Path $src "releases.json") -Raw | ConvertFrom-Json).tag
-        Write-Host "landing - $LandingRef - releases.json $relTag - $($shots.Count) shots"
+        $relTag = (Get-Content $rel -Raw | ConvertFrom-Json).tag
 
-        Deploy $src $landingSite "landing $LandingRef $relTag"
+        if ($isAstro) {
+            # Astro project: the title marker lives in the layout <head>.
+            $layoutFile = Join-Path $src "src\layouts\Layout.astro"
+            if (-not (Test-Path $layoutFile)) { Fail "Astro landing is missing src/layouts/Layout.astro" }
+            $layout = [System.IO.File]::ReadAllText($layoutFile)
+            if ($layout -notmatch "movies, music, manga") {
+                Fail "$LandingRef does not look like the live landing page (title marker missing)"
+            }
+            $shots = @(Get-ChildItem (Join-Path $src "public\assets\img\shots") -ErrorAction SilentlyContinue)
+            if ($shots.Count -lt 20) { Fail "expected 20 screenshots in $LandingRef, found $($shots.Count)" }
+
+            # Fresh releases.json goes into public/ so the build copies it to dist/.
+            Copy-Item $rel (Join-Path $src "public\releases.json") -Force
+            Write-Host "landing - $LandingRef - Astro build - releases.json $relTag - $($shots.Count) shots"
+
+            if ($NoDeploy) {
+                Write-Host "SKIP build+deploy (Astro) - would publish dist/" -ForegroundColor Yellow
+            } else {
+                Push-Location $src
+                try {
+                    if (Test-Path (Join-Path $src "package-lock.json")) {
+                        & npm ci --no-audit --no-fund
+                    } else {
+                        & npm install --no-audit --no-fund
+                    }
+                    if ($LASTEXITCODE -ne 0) { Fail "npm install failed for Astro landing" }
+                    & npm run build
+                    if ($LASTEXITCODE -ne 0) { Fail "astro build failed for landing" }
+                } finally {
+                    Pop-Location
+                }
+                $dist = Join-Path $src "dist"
+                $built = Join-Path $dist "index.html"
+                if (-not (Test-Path $built)) { Fail "astro build produced no dist/index.html" }
+                $builtHtml = [System.IO.File]::ReadAllText($built)
+                if ($builtHtml -notmatch "movies, music, manga") {
+                    Fail "built landing page lost its title marker"
+                }
+                $builtShots = @(Get-ChildItem (Join-Path $dist "assets\img\shots") -ErrorAction SilentlyContinue)
+                if ($builtShots.Count -lt 20) { Fail "built landing page lost screenshots ($($builtShots.Count))" }
+                Deploy $dist $landingSite "landing $LandingRef $relTag (astro)"
+            }
+        } else {
+            # Legacy static site/: publish the folder as-is.
+            $index = Join-Path $src "index.html"
+            if (-not (Test-Path $index)) { Fail "no index.html in $LandingRef : site" }
+            $html = [System.IO.File]::ReadAllText($index)
+            if ($html -notmatch "movies, music, manga") {
+                Fail "$LandingRef does not look like the live landing page (title marker missing)"
+            }
+            $shots = @(Get-ChildItem (Join-Path $src "assets\img\shots") -ErrorAction SilentlyContinue)
+            if ($shots.Count -lt 20) { Fail "expected 20 screenshots in $LandingRef, found $($shots.Count)" }
+
+            Copy-Item $rel (Join-Path $src "releases.json") -Force
+            Write-Host "landing - $LandingRef - releases.json $relTag - $($shots.Count) shots"
+
+            Deploy $src $landingSite "landing $LandingRef $relTag"
+        }
         Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     } finally {
         Pop-Location
